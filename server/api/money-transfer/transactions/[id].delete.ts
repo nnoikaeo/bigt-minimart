@@ -1,4 +1,6 @@
 import { moneyTransferJsonRepository } from '~/server/repositories/money-transfer-json.repository'
+import { requireServerRole } from '~/server/utils/serverAuth'
+import { FINANCE_ROLES, assertDayStatus } from '~/server/utils/financeGuards'
 
 /**
  * DELETE /api/money-transfer/transactions/:id
@@ -7,6 +9,7 @@ import { moneyTransferJsonRepository } from '~/server/repositories/money-transfe
  * Only draft transactions can be deleted.
  */
 export default defineEventHandler(async (event) => {
+  await requireServerRole(event, FINANCE_ROLES.manager)
   const id = getRouterParam(event, 'id')
 
   if (!id) {
@@ -17,6 +20,7 @@ export default defineEventHandler(async (event) => {
     await moneyTransferJsonRepository.init()
 
     const transaction = await moneyTransferJsonRepository.getTransaction(id)
+    assertDayStatus('record', (await moneyTransferJsonRepository.getDailySummary(transaction.date))?.workflowStatus)
 
     if (transaction.status !== 'draft') {
       throw createError({

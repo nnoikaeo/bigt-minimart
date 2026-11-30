@@ -1,6 +1,9 @@
 import { moneyTransferJsonRepository } from '~/server/repositories/money-transfer-json.repository'
+import { requireServerRole } from '~/server/utils/serverAuth'
+import { FINANCE_ROLES } from '~/server/utils/financeGuards'
 
 export default defineEventHandler(async (event) => {
+  await requireServerRole(event, FINANCE_ROLES.manager)
   try {
     const id = getRouterParam(event, 'id')
     if (!id) throw createError({ statusCode: 400, statusMessage: 'id is required' })

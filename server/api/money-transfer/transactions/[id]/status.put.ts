@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import { requireServerRole } from '~/server/utils/serverAuth'
+import { FINANCE_ROLES, assertDayStatus } from '~/server/utils/financeGuards'
 import { moneyTransferJsonRepository } from '~/server/repositories/money-transfer-json.repository'
 
 /**
@@ -8,6 +10,7 @@ import { moneyTransferJsonRepository } from '~/server/repositories/money-transfe
  *   completed → on_hold:  reverse balance (as if transaction never happened)
  *   on_hold → completed:  re-apply balance (as if creating fresh)
  *   on_hold → cancelled:  no balance change (already reversed at on_hold)
+ *   draft → cancelled:    no balance change (bank-app step failed; draft never counted)
  *
  * Requires statusNote for all transitions.
  */
@@ -21,9 +24,11 @@ const statusChangeSchema = z.object({
 const ALLOWED_TRANSITIONS: Record<string, string[]> = {
   completed: ['on_hold'],
   on_hold: ['completed', 'cancelled'],
+  draft: ['cancelled'],
 }
 
 export default defineEventHandler(async (event) => {
+  await requireServerRole(event, FINANCE_ROLES.manager)
   try {
     await moneyTransferJsonRepository.init()
 
@@ -37,6 +42,7 @@ export default defineEventHandler(async (event) => {
 
     // Get transaction
     const transaction = await moneyTransferJsonRepository.getTransaction(id)
+    assertDayStatus('record', (await moneyTransferJsonRepository.getDailySummary(transaction.date))?.workflowStatus)
 
     // Validate transition
     const allowed = ALLOWED_TRANSITIONS[transaction.status]
@@ -116,13 +122,18 @@ export default defineEventHandler(async (event) => {
         }
       }
     }
-    // on_hold → cancelled: no balance change (already reversed)
+    // on_hold/draft → cancelled: no balance change (already reversed / never applied)
 
     // ── Update transaction ───────────────────────────────────────────────────
 
     const updated = await moneyTransferJsonRepository.updateTransaction(id, {
       status: validated.status,
       statusNote: validated.statusNote,
+      // on_hold → completed hits the balance again now — record when, so the before → after
+      // replay (utils/money-transfer-balance.ts) follows bank-statement order (BUG-056)
+      ...(transaction.status === 'on_hold' && validated.status === 'completed'
+        ? { completedAt: new Date().toISOString() }
+        : {}),
     })
 
     // ── Update balance ───────────────────────────────────────────────────────

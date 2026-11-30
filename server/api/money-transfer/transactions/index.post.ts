@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import { requireServerRole } from '~/server/utils/serverAuth'
+import { FINANCE_ROLES, assertDayStatus } from '~/server/utils/financeGuards'
 import { moneyTransferJsonRepository } from '~/server/repositories/money-transfer-json.repository'
 import type { MoneyTransferTransaction } from '~/types/repositories'
 
@@ -7,8 +9,9 @@ import type { MoneyTransferTransaction } from '~/types/repositories'
  *
  * Create a new money transfer transaction
  * - Validates input with Zod
- * - Checks balance sufficiency
- * - Automatically saves as draft if insufficient balance
+ * - Draft queue: transfer/withdrawal always start as 'draft' (no balance impact) —
+ *   completed later via POST /:id/complete after the bank-app step succeeds
+ * - owner_deposit is recorded as 'completed' immediately
  * - Calculates balance impacts and snapshots
  * - Updates daily summary
  *
@@ -39,17 +42,16 @@ const createTransactionSchema = z.object({
   customerName: z.string().optional(),
 
   // User tracking
-  recordedBy: z.string().min(1, 'RecordedBy is required'),
-  recordedByName: z.string().min(1, 'RecordedByName is required'),
+  // Ignored — the server sets these from the verified ID token (BUG-052)
+  recordedBy: z.string().optional(),
+  recordedByName: z.string().optional(),
 
   // Notes
   notes: z.string().optional(),
-
-  // Status — trust client choice; "cancelled" = failed bank transaction (no balance impact)
-  status: z.enum(['draft', 'completed', 'cancelled']).default('completed'),
 })
 
 export default defineEventHandler(async (event) => {
+  const authUser = await requireServerRole(event, FINANCE_ROLES.manager)
   try {
     // Initialize repository
     await moneyTransferJsonRepository.init()
@@ -60,6 +62,7 @@ export default defineEventHandler(async (event) => {
     // Validate input
     const validatedData = createTransactionSchema.parse(body)
     console.log('[POST /api/money-transfer/transactions] Validated data:', validatedData)
+    assertDayStatus('record', (await moneyTransferJsonRepository.getDailySummary(validatedData.date))?.workflowStatus)
 
     // Get current balance for this date
     const currentBalance = await moneyTransferJsonRepository.getCurrentBalance(validatedData.date)
@@ -68,10 +71,10 @@ export default defineEventHandler(async (event) => {
       currentBalance
     )
 
-    // Trust client-chosen status — manager explicitly marks as "สำเร็จ" / "ไม่สำเร็จ"
-    // No auto-downgrade: the record reflects actual bank-app outcome, not balance availability.
-    const finalStatus: 'draft' | 'completed' | 'cancelled' = validatedData.status
-    const draftReason: string | undefined = undefined
+    // Draft queue: every transfer/withdrawal waits for "ดำเนินการ" after the bank app;
+    // owner deposits have no bank-app step and complete immediately.
+    const finalStatus: 'draft' | 'completed' =
+      validatedData.transactionType === 'owner_deposit' ? 'completed' : 'draft'
 
     // Calculate balance impacts
     let balanceAfterBankAccount = currentBalance.bankAccount
@@ -133,9 +136,8 @@ export default defineEventHandler(async (event) => {
       commissionType: validatedData.transactionType === 'owner_deposit' ? undefined : validatedData.commissionType,
       customerName: validatedData.customerName,
       status: finalStatus,
-      draftReason,
-      recordedBy: validatedData.recordedBy,
-      recordedByName: validatedData.recordedByName,
+      recordedBy: authUser.uid, // server-verified identity overrides client-supplied value
+      recordedByName: authUser.name ?? validatedData.recordedByName ?? authUser.uid,
       notes: validatedData.notes,
       balanceImpact: {
         bankAccountBefore: Number(currentBalance.bankAccount),
@@ -192,7 +194,7 @@ export default defineEventHandler(async (event) => {
       data: newTransaction,
       message:
         finalStatus === 'draft'
-          ? `Transaction saved as draft (insufficient balance)`
+          ? 'Transaction queued as draft'
           : 'Transaction created successfully',
     }
   } catch (error: any) {

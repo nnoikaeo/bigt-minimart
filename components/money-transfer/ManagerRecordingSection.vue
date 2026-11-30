@@ -5,6 +5,8 @@ import { useLogger } from '~/composables/useLogger'
 import { usePermissions } from '~/composables/usePermissions'
 import { PERMISSIONS, ROLES } from '~/types/permissions'
 import { BANK_LIST } from '~/constants/banks'
+import { formatThaiDate } from '~/utils/date'
+import { computeBalanceImpacts } from '~/utils/money-transfer-balance'
 import type { TableColumn } from '~/components/shared/TransactionTable.vue'
 import type { BalanceCardItem } from '~/components/shared/CompactBalanceSummary.vue'
 import {
@@ -17,7 +19,10 @@ import {
   PencilIcon,
   TrashIcon,
   CheckCircleIcon,
+  XCircleIcon,
   ArrowPathIcon,
+  XMarkIcon,
+  ExclamationTriangleIcon,
 } from '@heroicons/vue/24/outline'
 
 const props = defineProps<{
@@ -33,6 +38,9 @@ const { can, hasAnyRole } = usePermissions()
 // ─── Role ─────────────────────────────────────────────────────────────────────
 const isManagerOrAsst = computed(() => hasAnyRole([ROLES.MANAGER, ROLES.ASSISTANT_MANAGER]))
 const isStep1InProgress = computed(() => store.getCurrentWorkflowStatus === 'step1_in_progress')
+const isNeedsCorrection = computed(() => store.getCurrentWorkflowStatus === 'needs_correction')
+// Manager can add/edit only while the day is still open (Step 1) or sent back for correction (same as BP)
+const canManagerEdit = computed(() => isStep1InProgress.value || isNeedsCorrection.value)
 
 // ─── Alert messages ───────────────────────────────────────────────────────────
 const successMessage = ref('')
@@ -43,6 +51,9 @@ const showTransactionModal = ref(false)
 const showFavoriteModal = ref(false)
 const showDetailModal = ref(false)
 const showDeleteConfirm = ref(false)
+const showCancelDraftConfirm = ref(false)
+// Dialog แจ้งเหตุผลที่ดำเนินการ/ยกเลิก draft ไม่ได้ (errorMessage อยู่บนสุดของหน้า มองไม่เห็นตอนเลื่อนลงมา)
+const queueBlockedMessage = ref('')
 const showOpeningBalanceModal = ref(false)
 
 // ─── Modal data ───────────────────────────────────────────────────────────────
@@ -50,8 +61,22 @@ const editingTransaction = ref<any>(null)
 const viewingTransaction = ref<any>(null)
 
 // Balance Impact rows สำหรับแสดงใน Detail Modal (Bank Reconciliation)
+// คำนวณใหม่จากยอดเริ่มต้น + รายการที่สำเร็จตามลำดับเวลาที่ดำเนินการ — ตรงกับยอดปัจจุบันเสมอ
+// แม้มีรายการก่อนหน้าถูกพัก/ยกเลิกทีหลัง (BUG-056); ไม่มียอดเริ่มต้น (ข้อมูลเก่า) → ใช้ snapshot ที่บันทึกไว้
+const liveBalanceImpacts = computed(() => {
+  const opening = store.currentBalance?.openingBalance
+  if (opening == null) return null
+  return computeBalanceImpacts(store.getTransactionsByDate(props.date), opening)
+})
+const viewingNotCountedLabel = computed(() => {
+  const status = viewingTransaction.value?.status
+  if (!status || status === 'completed') return ''
+  return ({ draft: 'รอดำเนินการ', on_hold: 'พักรายการ', cancelled: 'ยกเลิก' } as Record<string, string>)[status] ?? status
+})
 const balanceImpactRows = computed(() => {
-  const bi = viewingTransaction.value?.balanceImpact
+  const txn = viewingTransaction.value
+  if (!txn || txn.status !== 'completed') return []
+  const bi = liveBalanceImpacts.value?.get(txn.id) ?? txn.balanceImpact
   if (!bi) return []
   return [
     { label: 'บัญชีธนาคาร',      before: bi.bankAccountBefore         ?? 0, after: bi.bankAccountAfter         ?? 0 },
@@ -61,6 +86,7 @@ const balanceImpactRows = computed(() => {
   ].filter((r) => r.before !== 0 || r.after !== 0)
 })
 const deletingTransactionId = ref<string>('')
+const cancellingDraftId = ref<string>('')
 const presetType = ref<'transfer' | 'withdrawal' | 'owner_deposit' | ''>('')
 const statusChangeMode = ref<{ currentStatus: 'completed' | 'on_hold' } | undefined>(undefined)
 
@@ -70,19 +96,20 @@ const isCompletingStep1 = ref(false)
 // ─── Favorite Transfer modal state ────────────────────────────────────────────
 const favStep = ref<1 | 2>(1)
 const selectedFavorite = ref<any>(null)
-const favAmount = ref<number>(0)
+const favAmount = ref<number | ''>('')
+const favAmountNumber = computed(() => Number(favAmount.value) || 0)
 const favCommissionType = ref<'cash' | 'transfer'>('cash')
 const {
   isManual: favIsCommissionManual,
   manualValue: favManualCommission,
   effectiveCommission: favEffectiveCommission,
   reset: resetFavCommission,
-} = useCommission(favAmount)
+} = useCommission(favAmountNumber)
 
-const favCommissionInput = computed({
-  get: () => favEffectiveCommission.value,
-  set: (val: number) => {
-    favManualCommission.value = val
+const favCommissionInput = computed<number | ''>({
+  get: () => favEffectiveCommission.value || '',
+  set: (val) => {
+    favManualCommission.value = Number(val) || 0
     favIsCommissionManual.value = true
   },
 })
@@ -96,7 +123,7 @@ const isSavingFavorite = ref(false)
 
 // ─── Opening Balance ──────────────────────────────────────────────────────────
 const openingSource = ref<'carryover' | 'manual'>('carryover')
-const manualOpeningAmount = ref<number>(0)
+const manualOpeningAmount = ref<number | ''>('')
 const isSettingOpeningBalance = ref(false)
 
 // ─── Filter Tabs ──────────────────────────────────────────────────────────────
@@ -106,6 +133,7 @@ const filterTabs = [
   { label: 'สำเร็จ', value: 'completed' as const },
   { label: 'รอดำเนินการ', value: 'draft' as const },
   { label: 'พักรายการ', value: 'on_hold' as const },
+  { label: 'ยกเลิก', value: 'cancelled' as const },
 ]
 
 // ─── Pagination ───────────────────────────────────────────────────────────────
@@ -148,6 +176,9 @@ const paginatedTransactions = computed(() => {
 })
 watch([activeFilter, () => props.date], () => { currentPage.value = 1 })
 
+// Row number as shown in the "ทั้งหมด" table, so queue items can be matched to table rows
+const dayRowNumber = computed(() => new Map<string, number>(dateTransactions.value.map((t: any, i: number) => [t.id, i + 1])))
+
 const draftTransactions = computed(() =>
   dateTransactions.value.filter((t: any) => t.status === 'draft')
 )
@@ -172,14 +203,18 @@ const todayStats = computed(() => {
 })
 
 const isOpeningSet = computed(() => store.currentBalance?.openingBalanceSource != null)
-const canAddTransaction = computed(() => isOpeningSet.value && !store.isStep1Complete)
+const canAddTransaction = computed(() => isOpeningSet.value && canManagerEdit.value)
 const canCompleteStep1 = computed(
   () => isOpeningSet.value && todayStats.value.total > 0 && !hasDrafts.value && !hasOnHold.value
 )
 const carryoverAmount = computed(() => store.previousDayBalance?.bankAccount ?? 0)
+// ยอดยกมาจากวันล่าสุดก่อนหน้าที่ตั้งยอดไว้ (ไม่ใช่เมื่อวานเสมอไป) — บอกวันที่ต้นทาง (BUG-046)
+const carryoverDateLabel = computed(() =>
+  store.previousDayBalance?.date ? formatThaiDate(store.previousDayBalance.date) : ''
+)
 const openingBalance = computed(() => store.currentBalance?.openingBalance ?? 0)
 const openingSourceLabel = computed(() => {
-  const map: Record<string, string> = { carryover: 'จากเมื่อวาน', manual: 'กำหนดเอง' }
+  const map: Record<string, string> = { carryover: 'ยกยอดมา', manual: 'กำหนดเอง' }
   return map[store.currentBalance?.openingBalanceSource ?? ''] || ''
 })
 
@@ -238,6 +273,8 @@ const favBannerInfo = computed(() => {
 })
 const isInsufficientFunds = computed(() => Number(favAmount.value) > 0 && !favBannerInfo.value.ok)
 
+const QUEUED_MESSAGE = 'บันทึกเข้าคิวแล้ว — ทำในแอปธนาคารแล้วกด "ดำเนินการ"'
+
 const {
   formatCurrency,
   formatTime,
@@ -264,11 +301,23 @@ function getTabCount(status: string): number {
   return dateTransactions.value.filter((t: any) => t.status === status).length
 }
 
+// ถอนเงินจ่ายจากเงินสด (transferCash); โอนเงินจ่ายจากบัญชี (bankAccount)
+function getDraftAvailable(draft: any): number {
+  return draft.transactionType === 'withdrawal'
+    ? (store.currentBalance?.transferCash ?? 0)
+    : (store.currentBalance?.bankAccount ?? 0)
+}
 function canCompleteDraft(draft: any): boolean {
-  return (store.currentBalance?.bankAccount ?? 0) >= draft.amount
+  return draft.transactionType === 'owner_deposit' || getDraftAvailable(draft) >= draft.amount
 }
 function getShortfall(draft: any): number {
-  return Math.max(0, draft.amount - (store.currentBalance?.bankAccount ?? 0))
+  return Math.max(0, draft.amount - getDraftAvailable(draft))
+}
+function getInsufficientMessage(draft: any): string {
+  const shortfall = formatCurrency(getShortfall(draft))
+  return draft.transactionType === 'withdrawal'
+    ? `เงินสดไม่พอ (ขาด ${shortfall})`
+    : `ยอดในบัญชีไม่พอ (ขาด ${shortfall})`
 }
 
 // ─── Modal open/close ─────────────────────────────────────────────────────────
@@ -291,7 +340,7 @@ function openDetailModal(transaction: any) {
 async function openFavoriteModal() {
   favStep.value = 1
   selectedFavorite.value = null
-  favAmount.value = 0
+  favAmount.value = ''
   resetFavCommission()
   favCommissionType.value = 'cash'
   favTab.value = 1
@@ -302,7 +351,7 @@ async function openFavoriteModal() {
 }
 function openOpeningBalanceModal() {
   openingSource.value = 'carryover'
-  manualOpeningAmount.value = 0
+  manualOpeningAmount.value = ''
   showOpeningBalanceModal.value = true
 }
 function openStatusChange(txn: any) {
@@ -316,12 +365,16 @@ function confirmDelete(transactionId: string) {
   deletingTransactionId.value = transactionId
   showDeleteConfirm.value = true
 }
+function confirmCancelDraft(transactionId: string) {
+  cancellingDraftId.value = transactionId
+  showCancelDraftConfirm.value = true
+}
 
 // ─── Favorite modal helpers ────────────────────────────────────────────────────
 function selectFavorite(fav: any) {
   selectedFavorite.value = fav
   favStep.value = 2
-  favAmount.value = 0
+  favAmount.value = ''
   resetFavCommission()
   favCommissionType.value = 'cash'
 }
@@ -409,7 +462,7 @@ async function confirmDeleteFavorite() {
 }
 
 async function handleSubmitFavorite() {
-  if (!selectedFavorite.value || favAmount.value <= 0) return
+  if (!selectedFavorite.value || favAmountNumber.value <= 0) return
   try {
     const fav = selectedFavorite.value
     const data: Record<string, any> = {
@@ -425,8 +478,6 @@ async function handleSubmitFavorite() {
       accountName: fav.name,
       recordedBy: props.currentUser.uid,
       recordedByName: props.currentUser.displayName,
-      status: isInsufficientFunds.value ? 'draft' : 'completed',
-      draftReason: isInsufficientFunds.value ? 'insufficient_funds' : undefined,
     }
     if (fav.channel === 'bank') {
       data.bankName = fav.bankName ?? ''
@@ -436,9 +487,7 @@ async function handleSubmitFavorite() {
       data.promptpayIdentifierType = fav.identifierType ?? 'phone'
     }
     await store.createTransaction(data)
-    successMessage.value = isInsufficientFunds.value
-      ? 'บันทึกเป็น Draft (ยอดเงินไม่เพียงพอ)'
-      : 'บันทึกรายการโอนเงินสำเร็จ'
+    successMessage.value = QUEUED_MESSAGE
     showFavoriteModal.value = false
     await store.fetchTransactionsByDate(props.date)
     logger.log('Favorite transfer created')
@@ -467,13 +516,13 @@ async function handleSubmitTransaction(transactionData: any) {
         successMessage.value = 'อัปเดตรายการสำเร็จ'
       }
     } else {
-      await store.createTransaction({
+      const created = await store.createTransaction({
         ...txnFields,
         date: props.date,
         recordedBy: props.currentUser.uid,
         recordedByName: props.currentUser.displayName,
       })
-      successMessage.value = 'บันทึกรายการใหม่สำเร็จ'
+      successMessage.value = created.status === 'draft' ? QUEUED_MESSAGE : 'บันทึกรายการใหม่สำเร็จ'
     }
     showTransactionModal.value = false
     statusChangeMode.value = undefined
@@ -485,15 +534,39 @@ async function handleSubmitTransaction(transactionData: any) {
   }
 }
 
-async function handleCompleteDraft(transactionId: string) {
+async function handleCompleteDraft(draft: any) {
+  errorMessage.value = ''
+  if (!canCompleteDraft(draft)) {
+    showDetailModal.value = false
+    queueBlockedMessage.value = getInsufficientMessage(draft)
+    return
+  }
   try {
-    await store.completeDraftTransaction(transactionId)
-    successMessage.value = 'ดำเนินการ Draft Transaction สำเร็จ'
+    await store.completeDraftTransaction(draft.id)
+    successMessage.value = 'ดำเนินการรายการสำเร็จ — นับยอดแล้ว'
+    showDetailModal.value = false
     await store.fetchTransactionsByDate(props.date)
-    logger.log('Draft completed:', transactionId)
+    logger.log('Draft completed:', draft.id)
   } catch (err: any) {
-    errorMessage.value = err.message || 'เกิดข้อผิดพลาด'
+    showDetailModal.value = false
+    queueBlockedMessage.value = err.data?.message || err.message || 'เกิดข้อผิดพลาด'
     logger.error('Failed to complete draft', err)
+  }
+}
+
+async function handleCancelDraft() {
+  try {
+    await store.changeTransactionStatus(cancellingDraftId.value, 'cancelled', 'ทำรายการในแอปธนาคารไม่สำเร็จ')
+    successMessage.value = 'ยกเลิกรายการแล้ว (ไม่กระทบยอด)'
+    showCancelDraftConfirm.value = false
+    showDetailModal.value = false
+    await store.fetchTransactionsByDate(props.date)
+    logger.log('Draft cancelled:', cancellingDraftId.value)
+  } catch (err: any) {
+    showCancelDraftConfirm.value = false
+    showDetailModal.value = false
+    queueBlockedMessage.value = err.data?.message || err.message || 'เกิดข้อผิดพลาด'
+    logger.error('Failed to cancel draft', err)
   }
 }
 
@@ -512,7 +585,7 @@ async function handleDeleteTransaction() {
 
 async function handleCompleteStep1() {
   if (hasDrafts.value) {
-    errorMessage.value = 'กรุณาดำเนินการหรือลบ Draft Transaction ทั้งหมดก่อน'
+    errorMessage.value = 'กรุณาดำเนินการ ยกเลิก หรือลบรายการที่รอดำเนินการทั้งหมดก่อน'
     return
   }
   if (hasOnHold.value) {
@@ -546,6 +619,21 @@ async function handleCompleteStep1() {
     <BaseAlert v-if="successMessage" variant="success" :message="successMessage" :auto-close="true" class="mb-4" @close="successMessage = ''" />
     <BaseAlert v-if="errorMessage" variant="error" :message="errorMessage" class="mb-4" @close="errorMessage = ''" />
 
+    <!-- ── Needs Correction Banner (same as BP) ───────────────────────────── -->
+    <div
+      v-if="isNeedsCorrection"
+      class="mb-4 rounded-xl border border-red-300 bg-red-50 px-5 py-4"
+    >
+      <div class="flex items-start gap-3">
+        <ExclamationTriangleIcon class="mt-0.5 h-5 w-5 flex-shrink-0 text-red-600" />
+        <div>
+          <p class="font-semibold text-red-800">ส่งกลับให้แก้ไข — {{ store.getCorrectionSource }} ส่งคืน</p>
+          <p v-if="store.currentSummary?.correctionNotes" class="mt-1 text-sm text-red-700 whitespace-pre-wrap">{{ store.currentSummary.correctionNotes }}</p>
+          <p class="mt-1 text-sm text-red-700 opacity-80">แก้รายการถ้าจำเป็น แล้วยืนยันบันทึกรายการและตรวจนับเงินสดใหม่</p>
+        </div>
+      </div>
+    </div>
+
     <!-- ── Opening Balance prompt ──────────────────────────────────────────── -->
     <section v-if="!isOpeningSet" class="mb-4">
       <div class="flex items-center justify-between gap-4 bg-blue-50 border border-blue-300 rounded-xl px-5 py-4">
@@ -561,7 +649,7 @@ async function handleCompleteStep1() {
 
     <!-- ── Balance Cards — CompactBalanceSummary with expand/collapse ──────── -->
     <CompactBalanceSummary
-      v-if="isStep1InProgress"
+      v-if="canManagerEdit"
       :primary-cards="mtPrimaryCards"
       :secondary-cards="mtSecondaryCards"
       title="📊 ยอดเงินปัจจุบัน"
@@ -581,7 +669,7 @@ async function handleCompleteStep1() {
     </div>
 
     <!-- ── Quick Actions ───────────────────────────────────────────────────── -->
-    <section v-if="isStep1InProgress" class="mb-6">
+    <section v-if="canManagerEdit" class="mb-6">
       <h2 class="text-base font-semibold text-gray-700 mb-3">⚡ รายการด่วน</h2>
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <button
@@ -619,11 +707,12 @@ async function handleCompleteStep1() {
       </div>
     </section>
 
-    <!-- ── Draft Transactions Alert ───────────────────────────────────────── -->
+    <!-- ── Draft Queue (รอดำเนินการ) ─────────────────────────────────────── -->
     <section v-if="hasDrafts" class="mb-6">
       <div class="bg-amber-50 border border-amber-200 rounded-xl p-4">
-        <div class="flex items-center gap-2 mb-3">
-          <span class="text-amber-600 font-semibold">⚠️ Draft Transactions ({{ draftTransactions.length }} รายการ)</span>
+        <div class="mb-3">
+          <span class="text-amber-700 font-semibold">คิวรอดำเนินการ ({{ draftTransactions.length }} รายการ)</span>
+          <p class="text-xs text-amber-700/80 mt-0.5">ทำในแอปธนาคารแล้วกด "ดำเนินการ" — ถ้าแอปธนาคารไม่ผ่าน กด "ยกเลิก"</p>
         </div>
         <div class="space-y-3">
           <div
@@ -633,25 +722,28 @@ async function handleCompleteStep1() {
           >
             <div class="flex-1">
               <div class="flex items-center gap-2 mb-1">
-                <BaseBadge variant="warning" size="sm">DRAFT</BaseBadge>
+                <span class="font-semibold text-gray-900">#{{ dayRowNumber.get(draft.id) }}</span>
+                <BaseBadge variant="warning" size="sm">รอดำเนินการ</BaseBadge>
                 <span class="font-medium text-gray-900">{{ getTransactionTypeLabel(draft.transactionType) }}</span>
                 <span class="text-gray-500 text-sm">{{ formatTime(draft.datetime) }}</span>
               </div>
               <div class="text-sm text-gray-600">
-                จำนวน: <strong>{{ formatCurrency(draft.amount) }}</strong>
-                <span v-if="!canCompleteDraft(draft)" class="text-red-600 ml-2">(ขาด {{ formatCurrency(getShortfall(draft)) }})</span>
+                {{ getAccountName(draft) }} · <strong>{{ formatCurrency(draft.amount) }}</strong>
               </div>
-              <div v-if="draft.draftReason" class="text-xs text-gray-500 mt-0.5">
-                {{ draft.draftReason === 'insufficient_funds' ? 'ยอดเงินในบัญชีไม่เพียงพอ' : draft.draftReason }}
+              <div v-if="!canCompleteDraft(draft)" class="text-xs text-red-600 mt-0.5">
+                {{ getInsufficientMessage(draft) }}
               </div>
             </div>
             <div class="flex gap-2">
-              <ActionButton v-if="canCompleteDraft(draft)" :permission="PERMISSIONS.EDIT_FINANCE" variant="success" size="sm" @click="handleCompleteDraft(draft.id)">
+              <ActionButton :permission="PERMISSIONS.EDIT_FINANCE" variant="success" size="sm" @click="handleCompleteDraft(draft)">
                 <CheckCircleIcon class="w-4 h-4" />
                 ดำเนินการ
               </ActionButton>
-              <BaseButton v-else variant="secondary" size="sm" disabled>ยอดไม่พอ</BaseButton>
-              <ActionButton :permission="PERMISSIONS.EDIT_FINANCE" variant="danger" size="sm" @click="confirmDelete(draft.id)">
+              <ActionButton :permission="PERMISSIONS.EDIT_FINANCE" variant="secondary" size="sm" @click="confirmCancelDraft(draft.id)">
+                <XCircleIcon class="w-4 h-4" />
+                ยกเลิก
+              </ActionButton>
+              <ActionButton :permission="PERMISSIONS.EDIT_FINANCE" variant="danger" size="sm" aria-label="ลบรายการ" @click="confirmDelete(draft.id)">
                 <TrashIcon class="w-4 h-4" />
               </ActionButton>
             </div>
@@ -661,7 +753,7 @@ async function handleCompleteStep1() {
     </section>
 
     <!-- ── Transactions Table ─────────────────────────────────────────────── -->
-    <section v-if="isStep1InProgress" class="mb-6">
+    <section v-if="canManagerEdit" class="mb-6">
       <div class="bg-white border border-gray-200 rounded-xl overflow-hidden">
         <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-4 py-3 border-b border-gray-100">
           <h2 class="text-base font-semibold text-gray-700">📋 รายการธุรกรรมวันนี้</h2>
@@ -715,7 +807,7 @@ async function handleCompleteStep1() {
               <EyeIcon class="w-4 h-4" />
             </button>
             <ActionButton
-              v-if="(txn.status === 'completed' || txn.status === 'on_hold') && !store.isStep1Complete"
+              v-if="(txn.status === 'completed' || txn.status === 'on_hold') && canManagerEdit"
               :permission="PERMISSIONS.EDIT_FINANCE"
               variant="ghost"
               size="sm"
@@ -755,7 +847,7 @@ async function handleCompleteStep1() {
     </section>
 
     <!-- ── Step 1 Completion Checklist ────────────────────────────────────── -->
-    <section v-if="!store.isStep1Complete" class="py-4">
+    <section v-if="canManagerEdit" class="py-4">
       <div
         class="max-w-lg mx-auto border-2 rounded-2xl p-5 mb-5 transition-colors duration-300"
         :class="canCompleteStep1 ? 'border-green-400 bg-green-50' : 'border-amber-300 bg-amber-50'"
@@ -775,7 +867,7 @@ async function handleCompleteStep1() {
           </li>
           <li class="flex items-center gap-2" :class="!hasDrafts ? 'text-green-700' : 'text-red-600'">
             <span class="text-base">{{ !hasDrafts ? '✅' : '❌' }}</span>
-            {{ hasDrafts ? 'มีดราฟต์ค้างอยู่' : 'ไม่มีดราฟต์ค้างอยู่' }}
+            {{ hasDrafts ? 'มีรายการรอดำเนินการค้างอยู่' : 'ไม่มีรายการรอดำเนินการค้างอยู่' }}
             <span v-if="hasDrafts" class="font-medium text-red-600">({{ todayStats.drafts }} รายการ)</span>
           </li>
           <li class="flex items-center gap-2" :class="!hasOnHold ? 'text-green-700' : 'text-red-600'">
@@ -786,7 +878,7 @@ async function handleCompleteStep1() {
         </ul>
       </div>
       <div class="flex justify-center mb-3 flex-col items-center gap-2">
-        <BaseAlert v-if="hasDrafts" variant="warning" message="กรุณาดำเนินการหรือลบ Draft Transaction ทั้งหมดก่อนไปขั้นตอนถัดไป" :dismissible="false" class="w-full max-w-lg" />
+        <BaseAlert v-if="hasDrafts" variant="warning" message="กรุณาดำเนินการ ยกเลิก หรือลบรายการที่รอดำเนินการทั้งหมดก่อนไปขั้นตอนถัดไป" :dismissible="false" class="w-full max-w-lg" />
         <BaseAlert v-if="hasOnHold" variant="warning" message="กรุณาสรุปรายการที่พักไว้ (on hold) ทั้งหมดก่อนไปขั้นตอนถัดไป" :dismissible="false" class="w-full max-w-lg" />
       </div>
       <div class="flex justify-center">
@@ -795,7 +887,7 @@ async function handleCompleteStep1() {
             :permission="PERMISSIONS.EDIT_FINANCE"
             variant="primary"
             size="lg"
-            :disabled="hasDrafts || todayStats.total === 0 || !isOpeningSet"
+            :disabled="!canCompleteStep1"
             :loading="isCompletingStep1"
             @click="handleCompleteStep1"
           >
@@ -814,8 +906,8 @@ async function handleCompleteStep1() {
         <label :class="['flex items-start gap-3 p-4 border-2 rounded-xl cursor-pointer transition-colors', openingSource === 'carryover' ? 'border-blue-500 bg-blue-50' : 'border-gray-200 hover:border-gray-300']">
           <input v-model="openingSource" type="radio" value="carryover" class="mt-0.5 accent-blue-600" />
           <div class="flex-1">
-            <div class="font-semibold text-gray-900">🔄 ใช้ยอดคงเหลือจากเมื่อวาน (Carry-over)</div>
-            <div class="text-sm text-gray-500 mt-0.5">ยอดเงินคงเหลือ ณ สิ้นวันเมื่อวาน</div>
+            <div class="font-semibold text-gray-900">🔄 ใช้ยอดคงเหลือยกมา (Carry-over)</div>
+            <div v-if="carryoverDateLabel" class="text-sm text-gray-500 mt-0.5">ยอดคงเหลือ ณ สิ้นวัน {{ carryoverDateLabel }}</div>
             <div class="mt-2 font-bold text-lg text-blue-700">
               <span v-if="store.previousDayBalance">{{ formatCurrency(carryoverAmount) }}</span>
               <span v-else class="text-sm font-normal text-gray-400">ไม่พบข้อมูลวันก่อนหน้า</span>
@@ -839,7 +931,7 @@ async function handleCompleteStep1() {
       <template #footer>
         <div class="flex justify-end gap-2">
           <BaseButton variant="secondary" @click="showOpeningBalanceModal = false">ยกเลิก</BaseButton>
-          <BaseButton variant="primary" :disabled="openingSource === 'manual' && manualOpeningAmount < 0" :loading="isSettingOpeningBalance" @click="handleSetOpeningBalance">
+          <BaseButton variant="primary" :disabled="openingSource === 'manual' && (manualOpeningAmount === '' || manualOpeningAmount < 0)" :loading="isSettingOpeningBalance" @click="handleSetOpeningBalance">
             💾 ยืนยันยอดเงินเริ่มต้น
           </BaseButton>
         </div>
@@ -851,7 +943,7 @@ async function handleCompleteStep1() {
     <!-- ══════════════════════════════════════════════════════════════════════ -->
     <BaseModal :open="showFavoriteModal" size="lg" @close="showFavoriteModal = false">
       <template #header>
-        <div class="flex items-center justify-between px-6 py-4 border-b border-gray-200">
+        <div class="flex items-center justify-between gap-4">
           <div class="flex items-center gap-2">
             <StarIcon class="w-5 h-5 text-yellow-500" />
             <h2 class="text-lg font-bold text-gray-900">
@@ -862,11 +954,21 @@ async function handleCompleteStep1() {
               <span v-else>กรอกจำนวนเงิน</span>
             </h2>
           </div>
-          <div class="text-sm text-gray-500">
-            ยอดเงินในบัญชี:
-            <span :class="isInsufficientFunds ? 'text-red-600 font-bold' : 'text-green-700 font-bold'">
-              {{ formatCurrency(store.currentBalance?.bankAccount ?? 0) }}
-            </span>
+          <div class="flex items-center gap-4">
+            <div class="text-sm text-gray-500">
+              ยอดเงินในบัญชี:
+              <span :class="isInsufficientFunds ? 'text-red-600 font-bold' : 'text-green-700 font-bold'">
+                {{ formatCurrency(store.currentBalance?.bankAccount ?? 0) }}
+              </span>
+            </div>
+            <button
+              type="button"
+              aria-label="ปิด"
+              class="text-gray-400 hover:text-gray-600 transition-colors"
+              @click="showFavoriteModal = false"
+            >
+              <XMarkIcon class="w-6 h-6" />
+            </button>
           </div>
         </div>
       </template>
@@ -998,11 +1100,11 @@ async function handleCompleteStep1() {
         <div class="space-y-4">
           <FormField label="จำนวนเงิน" required>
             <div class="relative">
-              <BaseInput v-model="favAmount" type="number" placeholder="0" :error="isInsufficientFunds" />
+              <BaseInput v-model="favAmount" type="number" placeholder="0" />
               <span class="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">บาท</span>
             </div>
-            <div v-if="isInsufficientFunds" class="text-red-600 text-sm mt-1">
-              ❌ ยอดเงินไม่เพียงพอ (ขาด {{ formatCurrency(favAmount - (store.currentBalance?.bankAccount ?? 0)) }})
+            <div v-if="isInsufficientFunds" class="text-amber-700 text-sm mt-1">
+              ยอดในบัญชีตอนนี้ไม่พอ (ขาด {{ formatCurrency(favAmountNumber - (store.currentBalance?.bankAccount ?? 0)) }}) — บันทึกเข้าคิวได้ แต่ต้องมียอดพอก่อนกด "ดำเนินการ"
             </div>
           </FormField>
           <FormField :label="favIsCommissionManual ? 'ค่าบริการ' : 'ค่าบริการ (คำนวณอัตโนมัติ)'">
@@ -1028,13 +1130,13 @@ async function handleCompleteStep1() {
               <label class="flex items-center gap-2 cursor-pointer"><input v-model="favCommissionType" type="radio" value="transfer" class="accent-red-500" /><span class="text-sm">โอน</span></label>
             </div>
           </FormField>
-          <div v-if="favAmount > 0" class="bg-gray-50 rounded-lg p-3 text-sm space-y-1">
+          <div v-if="favAmountNumber > 0" class="bg-gray-50 rounded-lg p-3 text-sm space-y-1">
             <div class="flex justify-between">
               <span class="text-gray-500">{{ favBannerInfo.balanceLabel }} ปัจจุบัน</span>
               <span class="font-medium">{{ formatCurrency(favBannerInfo.current) }}</span>
             </div>
             <div class="flex justify-between">
-              <span class="text-gray-500">หลังโอน</span>
+              <span class="text-gray-500">หลังดำเนินการ</span>
               <span class="font-medium" :class="favBannerInfo.ok ? 'text-gray-900' : 'text-red-600'">{{ formatCurrency(favBannerInfo.after) }}</span>
             </div>
           </div>
@@ -1056,8 +1158,8 @@ async function handleCompleteStep1() {
               💾 บันทึก
             </BaseButton>
             <!-- Submit transfer -->
-            <ActionButton v-if="favStep === 2" :permission="PERMISSIONS.EDIT_FINANCE" variant="primary" :disabled="favAmount <= 0" @click="handleSubmitFavorite">
-              ✅ {{ isInsufficientFunds ? 'บันทึกเป็น Draft' : 'ยืนยันโอนเงิน' }}
+            <ActionButton v-if="favStep === 2" :permission="PERMISSIONS.EDIT_FINANCE" variant="primary" :disabled="favAmountNumber <= 0" @click="handleSubmitFavorite">
+              บันทึกเข้าคิว
             </ActionButton>
           </div>
         </div>
@@ -1093,14 +1195,19 @@ async function handleCompleteStep1() {
       <template #header>
         <div class="flex items-center justify-between px-6 py-4 border-b border-gray-200">
           <h2 class="text-lg font-bold text-gray-900">รายละเอียดรายการ</h2>
-          <BaseBadge v-if="viewingTransaction" :variant="getStatusBadgeVariant(viewingTransaction.status)" size="md" dot>
-            {{ getStatusLabel(viewingTransaction.status) }}
-          </BaseBadge>
+          <div class="flex items-center gap-2">
+            <BaseBadge v-if="viewingTransaction" :variant="getStatusBadgeVariant(viewingTransaction.status)" size="md" dot>
+              {{ getStatusLabel(viewingTransaction.status) }}
+            </BaseBadge>
+            <button type="button" aria-label="ปิด" class="p-1.5 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg" @click="showDetailModal = false">
+              <XMarkIcon class="w-5 h-5" />
+            </button>
+          </div>
         </div>
       </template>
       <div v-if="viewingTransaction" class="space-y-3 text-sm">
         <div v-if="viewingTransaction.status === 'draft'" class="bg-amber-50 border border-amber-200 rounded-lg p-3 text-amber-800">
-          ⚠️ รายการนี้อยู่ในสถานะ Draft — รอดำเนินการ
+          รายการนี้อยู่ในคิวรอดำเนินการ — ยังไม่นับยอด
         </div>
         <div class="grid grid-cols-2 gap-x-4 gap-y-3">
           <template v-if="viewingTransaction.channel === 'bank' || viewingTransaction.channel === 'other'">
@@ -1125,7 +1232,10 @@ async function handleCompleteStep1() {
         </div>
 
         <!-- Balance Impact (สำหรับ Bank Reconciliation) -->
-        <div v-if="viewingTransaction.balanceImpact" class="border-t border-gray-200 pt-3">
+        <div v-if="viewingNotCountedLabel" class="border-t border-gray-200 pt-3 text-xs text-gray-500" data-testid="balance-not-counted">
+          🏦 รายการนี้ไม่นับยอด ({{ viewingNotCountedLabel }})
+        </div>
+        <div v-else-if="balanceImpactRows.length" class="border-t border-gray-200 pt-3" data-testid="balance-impact">
           <div class="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">🏦 ผลกระทบต่อยอดเงิน (Bank Reconciliation)</div>
           <div class="grid grid-cols-3 gap-2 text-xs">
             <div class="font-medium text-gray-500">ประเภทยอด</div>
@@ -1149,42 +1259,45 @@ async function handleCompleteStep1() {
         </div>
       </div>
       <template #footer>
-        <div class="flex items-center justify-between">
+        <!-- รายการในคิว: ยกเลิก / ดำเนินการ (แก้ไข/ลบ อยู่ที่แถวในตารางแล้ว) -->
+        <div v-if="viewingTransaction?.status === 'draft'" class="flex justify-end">
           <div class="flex gap-2">
-            <ActionButton
-              v-if="viewingTransaction && (viewingTransaction.status === 'completed' || viewingTransaction.status === 'on_hold') && !store.isStep1Complete"
-              :permission="PERMISSIONS.EDIT_FINANCE"
-              variant="secondary"
-              size="sm"
-              @click="openStatusChange(viewingTransaction)"
-            >
-              <ArrowPathIcon class="w-4 h-4" />
-              เปลี่ยนสถานะ
+            <ActionButton :permission="PERMISSIONS.EDIT_FINANCE" variant="secondary" size="sm" @click="confirmCancelDraft(viewingTransaction.id)">
+              <XCircleIcon class="w-4 h-4" />
+              ยกเลิก
             </ActionButton>
-            <ActionButton
-              v-if="viewingTransaction && viewingTransaction.status === 'draft'"
-              :permission="PERMISSIONS.EDIT_FINANCE"
-              variant="secondary"
-              size="sm"
-              @click="openEditModal(viewingTransaction); showDetailModal = false"
-            >
-              <PencilIcon class="w-4 h-4" />
-              แก้ไข
+            <ActionButton :permission="PERMISSIONS.EDIT_FINANCE" variant="success" size="sm" @click="handleCompleteDraft(viewingTransaction)">
+              <CheckCircleIcon class="w-4 h-4" />
+              ดำเนินการ
             </ActionButton>
           </div>
-          <div class="flex gap-2">
-            <ActionButton
-              v-if="viewingTransaction && viewingTransaction.status === 'draft'"
-              :permission="PERMISSIONS.EDIT_FINANCE"
-              variant="danger"
-              size="sm"
-              @click="confirmDelete(viewingTransaction.id); showDetailModal = false"
-            >
-              <TrashIcon class="w-4 h-4" />
-              ลบ
-            </ActionButton>
-            <BaseButton variant="secondary" @click="showDetailModal = false">ปิด</BaseButton>
-          </div>
+        </div>
+        <div
+          v-else-if="viewingTransaction && (viewingTransaction.status === 'completed' || viewingTransaction.status === 'on_hold') && canManagerEdit"
+          class="flex justify-end"
+        >
+          <ActionButton
+            :permission="PERMISSIONS.EDIT_FINANCE"
+            variant="secondary"
+            size="sm"
+            @click="openStatusChange(viewingTransaction)"
+          >
+            <ArrowPathIcon class="w-4 h-4" />
+            เปลี่ยนสถานะ
+          </ActionButton>
+        </div>
+      </template>
+    </BaseModal>
+
+    <!-- Queue blocked dialog (ยอดไม่พอ / server error ตอนดำเนินการ-ยกเลิก) -->
+    <BaseModal :open="!!queueBlockedMessage" title="ดำเนินการไม่ได้" size="sm" @close="queueBlockedMessage = ''">
+      <div class="flex items-start gap-3 text-sm text-gray-700">
+        <ExclamationTriangleIcon class="w-6 h-6 text-amber-500 flex-shrink-0" />
+        <p>{{ queueBlockedMessage }} — รายการยังอยู่ในคิว "รอดำเนินการ"</p>
+      </div>
+      <template #footer>
+        <div class="flex justify-end">
+          <BaseButton variant="primary" @click="queueBlockedMessage = ''">ตกลง</BaseButton>
         </div>
       </template>
     </BaseModal>
@@ -1199,6 +1312,18 @@ async function handleCompleteStep1() {
       variant="danger"
       @confirm="handleDeleteTransaction"
       @cancel="showDeleteConfirm = false"
+    />
+
+    <!-- Cancel Draft Confirm Dialog (แอปธนาคารไม่ผ่าน) -->
+    <ConfirmDialog
+      :open="showCancelDraftConfirm"
+      title="ยกเลิกรายการ"
+      message="ทำรายการในแอปธนาคารไม่สำเร็จใช่หรือไม่? รายการจะถูกบันทึกเป็น ยกเลิก และไม่กระทบยอด"
+      confirm-text="ยกเลิกรายการ"
+      cancel-text="ปิด"
+      variant="warning"
+      @confirm="handleCancelDraft"
+      @cancel="showCancelDraftConfirm = false"
     />
   </div>
 </template>

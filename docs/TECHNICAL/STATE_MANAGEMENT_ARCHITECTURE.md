@@ -21,13 +21,18 @@
 | `daily-record-settings` | `stores/daily-record-settings.ts` | Fee configuration |
 
 Differences from the original plan:
-- Stores call the Nitro API (`$fetch`, or `getApiFetch()` / `$apiFetch` which adds the Firebase ID
-  token) — they do **not** call repositories or Firestore directly.
+- Stores call the Nitro API — they do **not** call repositories or Firestore directly. The
+  `money-transfer` and `bill-payment` stores use `getApiFetch()` (`utils/api-fetch.ts`) for every call:
+  in the browser it returns `$apiFetch`, which adds the Firebase ID token; in SSR / tests it falls back to `$fetch`.
 - Data is stored in JSON files (`public/data/`) behind server repositories — see
   [server/repositories/README.md](../../server/repositories/README.md). The Firestore sync/caching
   patterns below are not in use yet.
 - `finance.ts`, `users.ts`, `reports.ts`, `settings.ts` were not created; finance is split into the
   `money-transfer` and `bill-payment` stores.
+- Shared workflow getters in both finance stores: `isStep1Complete`, `isStep2Complete`, `isAudited`,
+  `isApproved`, `getCurrentWorkflowStatus`, `getCorrectionSource` (`'Owner'` when the day was sent back
+  from `audited*`, else `'Auditor'`). MT reads nested fields (`step2.status`), BP flat ones
+  (`step2CompletedAt`).
 
 ---
 

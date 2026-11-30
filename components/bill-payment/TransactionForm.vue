@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useBillPaymentHelpers } from '~/composables/useBillPaymentHelpers'
 import type { BillPaymentTransaction, BillPaymentTransactionStatus } from '~/types/bill-payment'
-import { CheckCircleIcon, ClockIcon, PauseCircleIcon, XCircleIcon } from '@heroicons/vue/24/outline'
+import { CheckCircleIcon, PauseCircleIcon, XCircleIcon } from '@heroicons/vue/24/outline'
 
 const props = defineProps<{
   editingData?: BillPaymentTransaction | null
@@ -11,11 +11,12 @@ const props = defineProps<{
 const emit = defineEmits<{
   submit: [formData: {
     transactionType: 'bill_payment' | 'owner_deposit'
-    billType?: 'utility' | 'telecom' | 'insurance' | 'other'
+    billType?: 'utility' | 'telecom' | 'loan' | 'other'
     amount: number
     commission: number
     customerName?: string
-    status: BillPaymentTransactionStatus
+    /** Only sent when editing a non-draft record — new records/drafts are queued by the server */
+    status?: BillPaymentTransactionStatus
     statusNote?: string
     notes?: string
   }]
@@ -24,10 +25,22 @@ const emit = defineEmits<{
 
 const { validateTransactionForm } = useBillPaymentHelpers()
 
+const BILL_TYPE_OPTIONS = [
+  { value: 'utility', label: 'สาธารณูปโภค' },
+  { value: 'telecom', label: 'โทรคมนาคม' },
+  { value: 'loan', label: 'สินเชื่อ' },
+  { value: 'other', label: 'อื่นๆ' },
+] as const
+
+const TRANSACTION_TYPE_OPTIONS = [
+  { value: 'bill_payment', label: 'รับชำระบิล' },
+  { value: 'owner_deposit', label: 'ฝากเงิน (เจ้าของ)' },
+] as const
+
 // ─── Form state ───────────────────────────────────────────────────────────────
 const form = reactive({
   transactionType: '' as 'bill_payment' | 'owner_deposit' | '',
-  billType: '' as 'utility' | 'telecom' | 'insurance' | 'other' | '',
+  billType: '' as 'utility' | 'telecom' | 'loan' | 'other' | '',
   amount: '' as number | '',
   customerName: '',
   status: 'completed' as BillPaymentTransactionStatus,
@@ -37,6 +50,15 @@ const form = reactive({
 
 const formErrors = ref<string[]>([])
 const isSubmitting = ref(false)
+
+// Draft queue: new records + drafts get their status from the server / queue actions.
+// The status picker is only for editing a record that already left the queue.
+const showStatusPicker = computed(() => !!props.editingData && props.editingData.status !== 'draft')
+const isQueuedOnCreate = computed(() => !props.editingData && form.transactionType === 'bill_payment')
+const submitLabel = computed(() => {
+  if (props.editingData) return 'บันทึกการแก้ไข'
+  return isQueuedOnCreate.value ? 'บันทึกเข้าคิว' : 'เพิ่มรายการ'
+})
 
 // ─── Auto Commission ──────────────────────────────────────────────────────────
 const amountAsNumber = computed(() => Number(form.amount) || 0)
@@ -99,6 +121,7 @@ watch(() => props.presetType, init)
 // ─── Submit ───────────────────────────────────────────────────────────────────
 async function handleSubmit() {
   const commissionValue = form.transactionType === 'bill_payment' ? effectiveCommission.value : 0
+  const customerName = form.transactionType === 'bill_payment' ? form.customerName || undefined : undefined
 
   const { valid, errors } = validateTransactionForm({
     transactionType: form.transactionType,
@@ -106,7 +129,7 @@ async function handleSubmit() {
     amount: form.amount,
     commission: commissionValue,
     status: form.status,
-    customerName: form.customerName || undefined,
+    customerName,
     notes: form.notes || undefined,
   })
   if (!valid) {
@@ -121,9 +144,10 @@ async function handleSubmit() {
       billType: form.transactionType === 'bill_payment' ? (form.billType as any) || undefined : undefined,
       amount: Number(form.amount),
       commission: commissionValue,
-      customerName: form.customerName || undefined,
-      status: form.status,
-      statusNote: form.statusNote || undefined,
+      customerName,
+      ...(showStatusPicker.value
+        ? { status: form.status, statusNote: form.statusNote || undefined }
+        : {}),
       notes: form.notes || undefined,
     })
   } finally {
@@ -144,25 +168,20 @@ async function handleSubmit() {
 
     <!-- ── ประเภทรายการ ──────────────────────────────────────────────────── -->
     <FormField label="ประเภทรายการ" required>
-      <div class="flex gap-4">
-        <label class="flex cursor-pointer items-center gap-2">
-          <input
-            v-model="form.transactionType"
-            type="radio"
-            value="bill_payment"
-            class="accent-red-600"
-          />
-          <span class="text-sm">รับชำระบิล</span>
-        </label>
-        <label class="flex cursor-pointer items-center gap-2">
-          <input
-            v-model="form.transactionType"
-            type="radio"
-            value="owner_deposit"
-            class="accent-red-600"
-          />
-          <span class="text-sm">ฝากเงิน (เจ้าของ)</span>
-        </label>
+      <div class="txn-type-group grid grid-cols-2 gap-2">
+        <button
+          v-for="opt in TRANSACTION_TYPE_OPTIONS"
+          :key="opt.value"
+          type="button"
+          :data-value="opt.value"
+          class="rounded-lg border px-2 py-2 text-center text-sm font-medium transition-colors"
+          :class="form.transactionType === opt.value
+            ? 'border-primary bg-primary text-white'
+            : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'"
+          @click="form.transactionType = opt.value"
+        >
+          {{ opt.label }}
+        </button>
       </div>
     </FormField>
 
@@ -172,16 +191,20 @@ async function handleSubmit() {
       label="ประเภทบิล"
       required
     >
-      <BaseSelect
-        v-model="form.billType"
-        placeholder="เลือกประเภทบิล"
-        :options="[
-          { value: 'utility', label: 'สาธารณูปโภค' },
-          { value: 'telecom', label: 'โทรคมนาคม' },
-          { value: 'insurance', label: 'ประกันภัย' },
-          { value: 'other', label: 'อื่นๆ' },
-        ]"
-      />
+      <div class="bill-type-group grid grid-cols-2 gap-2">
+        <button
+          v-for="opt in BILL_TYPE_OPTIONS"
+          :key="opt.value"
+          type="button"
+          class="rounded-lg border px-2 py-2 text-center text-sm font-medium transition-colors"
+          :class="form.billType === opt.value
+            ? 'border-primary bg-primary text-white'
+            : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'"
+          @click="form.billType = opt.value"
+        >
+          {{ opt.label }}
+        </button>
+      </div>
     </FormField>
 
     <!-- ── จำนวนเงิน ─────────────────────────────────────────────────────── -->
@@ -192,6 +215,7 @@ async function handleSubmit() {
         min="0"
         step="1"
         placeholder="0"
+        class="text-center"
       />
     </FormField>
 
@@ -206,13 +230,13 @@ async function handleSubmit() {
         :class="isCommissionManual ? 'border-amber-400' : 'border-gray-300'"
       >
         <input
-          :value="effectiveCommission"
+          :value="effectiveCommission || ''"
           type="number"
           min="0"
           step="1"
           placeholder="0"
           :disabled="!isCommissionManual"
-          class="flex-1 px-3 py-2 text-sm outline-none min-w-0 bg-white disabled:bg-gray-50 disabled:text-gray-500"
+          class="flex-1 border-0 px-3 py-2 text-center text-sm outline-none focus:ring-0 min-w-0 bg-white disabled:bg-gray-50 disabled:text-gray-500"
           @input="e => { commissionManualValue = Number((e.target as HTMLInputElement).value); isCommissionManual = true }"
         />
         <button
@@ -229,8 +253,8 @@ async function handleSubmit() {
       </div>
     </FormField>
 
-    <!-- ── ชื่อลูกค้า ──────────────────────────────────────────────────── -->
-    <FormField label="ชื่อลูกค้า (ไม่บังคับ)">
+    <!-- ── ชื่อลูกค้า (เฉพาะ bill_payment — ฝากเงินเป็นของเจ้าของ) ────────── -->
+    <FormField v-if="form.transactionType === 'bill_payment'" label="ชื่อลูกค้า (ไม่บังคับ)">
       <BaseInput
         v-model="form.customerName"
         type="text"
@@ -238,8 +262,13 @@ async function handleSubmit() {
       />
     </FormField>
 
-    <!-- ── สถานะรายการ ─────────────────────────────────────────────────── -->
-    <FormField label="สถานะรายการ" required>
+    <!-- ── คิวรอดำเนินการ (รายการใหม่ รับชำระบิล) ─────────────────────── -->
+    <p v-if="isQueuedOnCreate" class="text-xs text-gray-500">
+      รายการจะเข้าคิว "รอดำเนินการ" (ยังไม่นับยอด) — ชำระในแอปธนาคารแล้วกด "ดำเนินการ" ที่รายการ
+    </p>
+
+    <!-- ── สถานะรายการ (แก้ไขรายการที่ออกจากคิวแล้วเท่านั้น) ──────────── -->
+    <FormField v-if="showStatusPicker" label="สถานะรายการ" required>
       <div class="flex flex-wrap gap-4">
         <label class="flex cursor-pointer items-center gap-2">
           <input
@@ -250,16 +279,6 @@ async function handleSubmit() {
           />
           <CheckCircleIcon class="h-4 w-4 text-green-600" />
           <span class="text-sm">สำเร็จ</span>
-        </label>
-        <label class="flex cursor-pointer items-center gap-2">
-          <input
-            v-model="form.status"
-            type="radio"
-            value="draft"
-            class="accent-yellow-500"
-          />
-          <ClockIcon class="h-4 w-4 text-yellow-500" />
-          <span class="text-sm">รอดำเนินการ</span>
         </label>
         <label class="flex cursor-pointer items-center gap-2">
           <input
@@ -284,15 +303,15 @@ async function handleSubmit() {
       </div>
     </FormField>
 
-    <!-- ── หมายเหตุสถานะ (เฉพาะ draft / on_hold / cancelled) ──────────── -->
+    <!-- ── หมายเหตุสถานะ (เฉพาะ on_hold / cancelled) ───────────────────── -->
     <FormField
-      v-if="form.status !== 'completed'"
+      v-if="showStatusPicker && form.status !== 'completed'"
       label="เหตุผล / หมายเหตุสถานะ"
     >
       <BaseInput
         v-model="form.statusNote"
         type="text"
-        :placeholder="form.status === 'draft' ? 'เช่น ยอดในระบบไม่พอ รอตรวจสอบ' : form.status === 'on_hold' ? 'เช่น รอเอกสารเพิ่มเติม' : 'เช่น ลูกค้ายกเลิก'"
+        :placeholder="form.status === 'on_hold' ? 'เช่น รอเอกสารเพิ่มเติม' : 'เช่น ลูกค้ายกเลิก'"
       />
     </FormField>
 
@@ -308,7 +327,7 @@ async function handleSubmit() {
     <!-- ── Actions ────────────────────────────────────────────────────────── -->
     <div class="flex justify-end gap-3 pt-2">
       <BaseButton variant="secondary" type="button" @click="emit('cancel')">
-        ยกเลิก
+        ปิด
       </BaseButton>
       <BaseButton
         variant="primary"
@@ -316,7 +335,7 @@ async function handleSubmit() {
         :loading="isSubmitting"
         :disabled="!form.transactionType || !form.amount"
       >
-        {{ editingData ? 'บันทึกการแก้ไข' : 'เพิ่มรายการ' }}
+        {{ submitLabel }}
       </BaseButton>
     </div>
 

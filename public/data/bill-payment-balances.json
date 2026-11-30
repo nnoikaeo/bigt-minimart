@@ -32,7 +32,7 @@
     "billPaymentCash": 3200,
     "serviceFeeCash": 40,
     "history": [],
-    "updatedAt": "2026-04-08T13:07:23.429Z"
+    "updatedAt": "2026-04-20T15:13:10.133Z"
   },
   {
     "id": "bpbal-2026-02-01",
@@ -42,5 +42,147 @@
     "serviceFeeCash": 0,
     "history": [],
     "updatedAt": "2026-04-08T16:57:11.012Z"
+  },
+  {
+    "id": "bpbal-2026-04-20",
+    "date": "2026-04-20",
+    "bankAccount": 0,
+    "billPaymentCash": 0,
+    "serviceFeeCash": 0,
+    "history": [],
+    "updatedAt": "2026-04-20T13:24:31.442Z"
+  },
+  {
+    "id": "bpbal-2026-04-01",
+    "date": "2026-04-01",
+    "bankAccount": 2300,
+    "billPaymentCash": 2000,
+    "serviceFeeCash": 20,
+    "history": [],
+    "updatedAt": "2026-10-19T15:29:27.956Z",
+    "openingBalance": 3300,
+    "openingBalanceSetAt": "2026-04-20T17:25:27.913Z",
+    "openingBalanceSource": "carryover",
+    "openingBalanceSetBy": "8zjwYo5T8sYeqThBX4MGYohjBOA3"
+  },
+  {
+    "id": "bpbal-2026-10-17",
+    "date": "2026-10-17",
+    "bankAccount": 0,
+    "billPaymentCash": 0,
+    "serviceFeeCash": 0,
+    "history": [],
+    "updatedAt": "2026-10-17T05:40:25.631Z"
+  },
+  {
+    "id": "bpbal-2026-10-19",
+    "date": "2026-10-19",
+    "bankAccount": 0,
+    "billPaymentCash": 0,
+    "serviceFeeCash": 0,
+    "history": [],
+    "updatedAt": "2026-10-19T12:54:03.202Z"
+  },
+  {
+    "id": "bpbal-2026-04-02",
+    "date": "2026-04-02",
+    "bankAccount": 1200,
+    "billPaymentCash": 1100,
+    "serviceFeeCash": 110,
+    "history": [],
+    "updatedAt": "2026-10-19T18:47:13.772Z",
+    "openingBalance": 2300,
+    "openingBalanceSetAt": "2026-10-19T17:23:56.298Z",
+    "openingBalanceSource": "carryover",
+    "openingBalanceSetBy": "8zjwYo5T8sYeqThBX4MGYohjBOA3"
+  },
+  {
+    "id": "bpbal-2026-10-31",
+    "date": "2026-10-31",
+    "bankAccount": 0,
+    "billPaymentCash": 0,
+    "serviceFeeCash": 0,
+    "history": [],
+    "updatedAt": "2026-10-31T10:20:43.530Z"
+  },
+  {
+    "id": "bpbal-2026-04-03",
+    "date": "2026-04-03",
+    "bankAccount": 1100,
+    "billPaymentCash": 100,
+    "serviceFeeCash": 10,
+    "history": [],
+    "updatedAt": "2026-10-31T13:19:09.843Z",
+    "openingBalance": 1200,
+    "openingBalanceSetAt": "2026-10-31T12:22:42.602Z",
+    "openingBalanceSource": "carryover",
+    "openingBalanceSetBy": "8zjwYo5T8sYeqThBX4MGYohjBOA3"
+  },
+  {
+    "id": "bpbal-2026-11-02",
+    "date": "2026-11-02",
+    "bankAccount": 0,
+    "billPaymentCash": 0,
+    "serviceFeeCash": 0,
+    "history": [],
+    "updatedAt": "2026-11-02T08:53:05.351Z"
+  },
+  {
+    "id": "bpbal-2026-11-04",
+    "date": "2026-11-04",
+    "bankAccount": 0,
+    "billPaymentCash": 0,
+    "serviceFeeCash": 0,
+    "history": [],
+    "updatedAt": "2026-11-04T14:52:02.359Z"
+  },
+  {
+    "id": "bpbal-2026-11-21",
+    "date": "2026-11-21",
+    "bankAccount": 0,
+    "billPaymentCash": 0,
+    "serviceFeeCash": 0,
+    "history": [],
+    "updatedAt": "2026-11-21T08:27:57.265Z"
+  },
+  {
+    "id": "bpbal-2026-04-04",
+    "date": "2026-04-04",
+    "bankAccount": 0,
+    "billPaymentCash": 0,
+    "serviceFeeCash": 0,
+    "history": [],
+    "updatedAt": "2026-11-21T08:43:25.263Z"
+  },
+  {
+    "id": "bpbal-2026-03-15",
+    "date": "2026-03-15",
+    "bankAccount": 0,
+    "billPaymentCash": 0,
+    "serviceFeeCash": 0,
+    "history": [],
+    "updatedAt": "2026-11-21T08:48:05.170Z"
+  },
+  {
+    "id": "bpbal-2026-11-30",
+    "date": "2026-11-30",
+    "bankAccount": 0,
+    "billPaymentCash": 0,
+    "serviceFeeCash": 0,
+    "history": [],
+    "updatedAt": "2026-11-30T10:52:18.804Z"
+  },
+  {
+    "id": "bpbal-2026-03-12",
+    "date": "2026-03-12",
+    "bankAccount": 3300,
+    "billPaymentCash": 0,
+    "serviceFeeCash": 0,
+    "history": [],
+    "updatedAt": "2026-11-30T10:54:31.210Z",
+    "openingBalance": 3300,
+    "openingBalanceSetAt": "2026-11-30T10:52:25.447Z",
+    "openingBalanceSource": "carryover",
+    "openingBalanceSetBy": "8zjwYo5T8sYeqThBX4MGYohjBOA3"
   }
 ]

@@ -1,4 +1,7 @@
 import { moneyTransferJsonRepository } from '~/server/repositories/money-transfer-json.repository'
+import { requireServerRole } from '~/server/utils/serverAuth'
+import { FINANCE_ROLES, assertDayStatus } from '~/server/utils/financeGuards'
+import { todayISO } from '~/utils/date'
 
 /**
  * POST /api/money-transfer/balances/opening
@@ -6,16 +9,17 @@ import { moneyTransferJsonRepository } from '~/server/repositories/money-transfe
  * Set the opening balance (bankAccount) for a given date.
  * Other balance fields (transferCash, serviceFeeTransfer, serviceFeeCash) always start at 0.
  *
- * Body: { date?: string, amount: number, source: 'carryover' | 'manual', userId?: string }
+ * Body: { date?: string, amount: number, source: 'carryover' | 'manual' } (who set it comes from the ID token)
  * Response: { success: boolean, data: MoneyTransferBalance }
  */
 export default defineEventHandler(async (event) => {
+  const authUser = await requireServerRole(event, FINANCE_ROLES.manager)
   try {
     await moneyTransferJsonRepository.init()
 
     const body = await readBody(event)
-    const { amount, source, userId } = body
-    const date: string = body.date || new Date().toISOString().split('T')[0]
+    const { amount, source } = body
+    const date: string = body.date || todayISO()
 
     if (amount === undefined || amount === null || amount < 0) {
       throw createError({ statusCode: 400, message: 'amount ต้องมีค่า >= 0' })
@@ -24,9 +28,16 @@ export default defineEventHandler(async (event) => {
       throw createError({ statusCode: 400, message: "source ต้องเป็น 'carryover' หรือ 'manual'" })
     }
 
+    assertDayStatus('record', (await moneyTransferJsonRepository.getDailySummary(date))?.workflowStatus)
+
     console.log(`[POST /api/money-transfer/balances/opening] date=${date}, amount=${amount}, source=${source}`)
 
-    const balance = await moneyTransferJsonRepository.setOpeningBalance(date, amount, source, userId)
+    const balance = await moneyTransferJsonRepository.setOpeningBalance(date, amount, source, authUser.uid)
+
+    // The day's summary starts with real work (opening balance / first transaction), not on page view
+    if (!(await moneyTransferJsonRepository.getDailySummary(date))) {
+      await moneyTransferJsonRepository.createDailySummary(date)
+    }
 
     console.log(`[POST /api/money-transfer/balances/opening] Opening balance set:`, balance.bankAccount)
 

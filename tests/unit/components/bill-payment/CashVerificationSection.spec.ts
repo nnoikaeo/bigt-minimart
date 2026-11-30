@@ -23,6 +23,14 @@ vi.mock('~/composables/useBillPaymentHelpers', () => ({
   }),
 }))
 
+// Simulate the Manager typing both counts (inputs start empty = null)
+async function enterCounts(wrapper: any, billPayment = 1000, serviceFee = 50) {
+  const table = wrapper.findComponent({ name: 'CashVerificationTable' })
+  table.vm.$emit('update:managerActual', 0, billPayment)
+  table.vm.$emit('update:managerActual', 1, serviceFee)
+  await nextTick()
+}
+
 // ── Component stubs ───────────────────────────────────────────────────────────
 const CashVerificationTableStub = {
   name: 'CashVerificationTable',
@@ -93,9 +101,9 @@ describe('CashVerificationSection', () => {
         global: { plugins: [pinia], ...globalConfig },
       })
       const store = useBillPaymentStore(pinia)
-      // isStep2Active: getCurrentWorkflowStatus === 'step1_in_progress' && step1CompletedAt set
+      // isStep2Active: getCurrentWorkflowStatus === 'step1_completed' && step2CompletedAt not set
       store.currentSummary = {
-        workflowStatus: 'step1_in_progress',
+        workflowStatus: 'step1_completed',
         step1CompletedAt: '2026-04-14T10:00:00Z',
         step2CompletedAt: null,
         createdAt: new Date().toISOString(),
@@ -103,6 +111,24 @@ describe('CashVerificationSection', () => {
       }
       return { wrapper, store }
     }
+
+    it('keeps the send-back reason and sender in view while recounting', async () => {
+      const { wrapper, store } = mountActive()
+      store.currentSummary = {
+        ...store.currentSummary,
+        needsCorrectionFrom: 'audited',
+        correctionNotes: 'ยอด A/B สลับกัน',
+      }
+      await nextTick()
+      expect(wrapper.text()).toContain('ตรวจนับใหม่ — Owner ส่งคืน')
+      expect(wrapper.text()).toContain('ยอด A/B สลับกัน')
+    })
+
+    it('shows no send-back box on a first count', async () => {
+      const { wrapper } = mountActive()
+      await nextTick()
+      expect(wrapper.text()).not.toContain('ตรวจนับใหม่')
+    })
 
     it('renders CashVerificationTable with manager-input mode when step2 is active', async () => {
       const { wrapper } = mountActive()
@@ -131,9 +157,16 @@ describe('CashVerificationSection', () => {
       expect(btn.exists()).toBe(true)
     })
 
-    it('enables submit button when no discrepancy (form valid by default)', async () => {
+    it('disables submit button until both counts are entered', async () => {
       const { wrapper } = mountActive()
       await nextTick()
+      expect(wrapper.find('.action-btn').attributes('disabled')).toBeDefined()
+    })
+
+    it('enables submit button when counts are entered with no discrepancy', async () => {
+      const { wrapper } = mountActive()
+      await nextTick()
+      await enterCounts(wrapper)
       const btn = wrapper.find('.action-btn')
       expect(btn.attributes('disabled')).toBeUndefined()
     })
@@ -148,7 +181,7 @@ describe('CashVerificationSection', () => {
       })
       const store = useBillPaymentStore(pinia)
       store.currentSummary = {
-        workflowStatus: 'step1_in_progress',
+        workflowStatus: 'step1_completed',
         step1CompletedAt: '2026-04-14T10:00:00Z',
         step2CompletedAt: null,
         createdAt: new Date().toISOString(),
@@ -169,13 +202,14 @@ describe('CashVerificationSection', () => {
       })
       const store = useBillPaymentStore(pinia)
       store.currentSummary = {
-        workflowStatus: 'step1_in_progress',
+        workflowStatus: 'step1_completed',
         step1CompletedAt: '2026-04-14T10:00:00Z',
         step2CompletedAt: null,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       }
       await nextTick()
+      await enterCounts(wrapper, 900, 50)
       // Type notes into textarea
       const textarea = wrapper.find('.base-textarea')
       await textarea.setValue('เงินสดขาด 100 บาท')
@@ -187,6 +221,7 @@ describe('CashVerificationSection', () => {
     it('calls store.completeStep2 when submit button is clicked', async () => {
       const { wrapper, store } = mountActive()
       await nextTick()
+      await enterCounts(wrapper)
       const btn = wrapper.find('.action-btn')
       await btn.trigger('click')
       expect(store.completeStep2).toHaveBeenCalledWith('2026-04-14', expect.any(Object))
@@ -195,6 +230,7 @@ describe('CashVerificationSection', () => {
     it('emits step2-completed after successful submission', async () => {
       const { wrapper } = mountActive()
       await nextTick()
+      await enterCounts(wrapper)
       const btn = wrapper.find('.action-btn')
       await btn.trigger('click')
       await nextTick()

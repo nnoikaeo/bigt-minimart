@@ -127,7 +127,7 @@
             placeholder="0"
             min="0"
             step="1"
-            class="flex-1 px-3 py-2 text-sm outline-none min-w-0"
+            class="flex-1 border-0 px-3 py-2 text-sm outline-none focus:ring-0 min-w-0"
           />
         </div>
       </div>
@@ -157,7 +157,7 @@
             placeholder="0"
             min="0"
             step="1"
-            class="flex-1 px-3 py-2 text-sm outline-none min-w-0"
+            class="flex-1 border-0 px-3 py-2 text-sm outline-none focus:ring-0 min-w-0"
             @input="isCommissionManual = true"
           />
           <!-- Commission type inline buttons — แสดงเฉพาะถอนเงินและเมื่อมีค่าบริการ -->
@@ -204,54 +204,47 @@
       />
     </div>
 
-    <!-- ── สถานะยอดเงิน ─────────────────────────────────────────── -->
+    <!-- ── ข้อมูลยอดเงิน (ข้อมูลเท่านั้น — ไม่ใช่การตัดสินสถานะ) ───────── -->
+    <!-- on_hold → ยกเลิก: รายการพักยังไม่นับยอด จึงไม่มียอดก่อน → หลัง (BUG-050) -->
+    <p
+      v-if="isCancelHold"
+      class="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm text-gray-700"
+      data-testid="balance-no-effect"
+    >
+      ไม่กระทบยอด (รายการพักยังไม่นับยอด)
+    </p>
     <div
-      v-if="formData.amount > 0"
-      class="rounded-lg px-3 py-2.5 text-sm flex items-center justify-between gap-2"
+      v-else-if="Number(formData.amount) > 0"
+      data-testid="balance-banner"
+      class="rounded-lg px-3 py-2.5 text-sm space-y-1"
       :class="bannerInfo.ok
-        ? 'bg-green-50 border border-green-200 text-green-800'
+        ? 'bg-gray-50 border border-gray-200 text-gray-700'
         : 'bg-amber-50 border border-amber-200 text-amber-800'"
     >
-      <!-- ยอดปัจจุบัน → ยอดหลังรายการ -->
+      <!-- ยอดปัจจุบัน → ยอดหลังดำเนินการ -->
       <div class="flex items-center gap-2 font-medium">
-        <span>{{ bannerInfo.ok ? '✅' : '⚠️' }}</span>
         <span class="text-xs opacity-70">{{ bannerInfo.balanceLabel }}</span>
         <span>{{ formatCurrency(bannerInfo.current) }}</span>
         <span class="opacity-50">→</span>
-        <span :class="bannerInfo.ok ? 'text-green-700 font-semibold' : 'text-amber-700 font-semibold'">
-          {{ formatCurrency(bannerInfo.after) }}
-        </span>
+        <span class="font-semibold">{{ formatCurrency(bannerInfo.after) }}</span>
       </div>
-      <!-- สถานะการบันทึก (ไม่แสดงอีกต่อไป) -->
-    </div>
-
-    <!-- ── สถานะรายการ (สำหรับรายการใหม่/แก้ไข Draft) ─────────────── -->
-    <div v-if="!isStatusChangeMode" class="space-y-2">
-      <label class="block text-sm font-medium text-gray-700">สถานะรายการ</label>
-      <div class="grid grid-cols-2 gap-2">
-        <label
-          class="flex items-center gap-2 p-2.5 rounded-lg border cursor-pointer transition-colors"
-          :class="newTransactionStatus === 'completed'
-            ? 'border-green-400 bg-green-50'
-            : 'border-gray-200 bg-white hover:bg-gray-50'"
-        >
-          <input v-model="newTransactionStatus" type="radio" value="completed" class="text-green-600 focus:ring-green-500" />
-          <span class="font-medium text-sm" :class="newTransactionStatus === 'completed' ? 'text-green-800' : 'text-gray-700'">✅ สำเร็จ</span>
-        </label>
-        <label
-          class="flex items-center gap-2 p-2.5 rounded-lg border cursor-pointer transition-colors"
-          :class="newTransactionStatus === 'cancelled'
-            ? 'border-red-400 bg-red-50'
-            : 'border-gray-200 bg-white hover:bg-gray-50'"
-        >
-          <input v-model="newTransactionStatus" type="radio" value="cancelled" class="text-red-600 focus:ring-red-500" />
-          <span class="font-medium text-sm" :class="newTransactionStatus === 'cancelled' ? 'text-red-800' : 'text-gray-700'">❌ ไม่สำเร็จ</span>
-        </label>
-      </div>
-      <p v-if="newTransactionStatus === 'cancelled'" class="text-xs text-red-600">
-        ⚠️ ทำเครื่องหมายว่าการโอนเงินจริงในแอพธนาคารมีปัญหา (ยอดเงินจะไม่ถูกปรับ)
+      <p
+        v-for="b in negativeAfterHold"
+        :key="b.label"
+        class="text-xs"
+        data-testid="negative-after-hold"
+      >
+        หลังพักรายการ {{ b.label }}จะติดลบ ({{ formatCurrency(b.value) }}) — ยังบันทึกได้
+      </p>
+      <p v-if="!bannerInfo.ok && !balancesAfterHold" class="text-xs">
+        {{ bannerInfo.balanceLabel }}ตอนนี้ไม่พอ — บันทึกเข้าคิวได้ แต่ต้องมียอดพอก่อนกด "ดำเนินการ"
       </p>
     </div>
+
+    <!-- ── คิวรอดำเนินการ (รายการใหม่ โอน/ถอน) ───────────────────── -->
+    <p v-if="isQueuedOnCreate" class="text-xs text-gray-500">
+      รายการจะเข้าคิว "รอดำเนินการ" (ยังไม่นับยอด) — ทำในแอปธนาคารแล้วกด "ดำเนินการ" ที่รายการ
+    </p>
 
     <!-- ── Status Change Section ──────────────────────────────── -->
     <div v-if="isStatusChangeMode && statusChange" class="space-y-3 border-t border-gray-200 pt-4">
@@ -318,20 +311,20 @@
         class="flex-1 rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors"
         @click="emit('cancel')"
       >
-        ยกเลิก
+        ปิด
       </button>
       <button
         type="button"
         class="flex-1 rounded-lg px-4 py-2.5 text-sm font-medium text-white transition-colors flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
         :class="isSubmitting ? 'bg-primary/60' : 'bg-primary hover:bg-primary-dark'"
-        :disabled="isSubmitting || formData.amount <= 0 || alreadyEdited || (isStatusChangeMode && !statusTarget)"
+        :disabled="isSubmitting || Number(formData.amount) <= 0 || alreadyEdited || (isStatusChangeMode && !statusTarget)"
         @click="handleSubmit"
       >
         <svg v-if="isSubmitting" class="animate-spin h-4 w-4" viewBox="0 0 24 24" fill="none">
           <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" />
           <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z" />
         </svg>
-        <span>{{ isStatusChangeMode ? (isEditOnly ? '💾 บันทึกการแก้ไข' : '💾 บันทึกและเปลี่ยนสถานะ') : '💾 บันทึก' }}</span>
+        <span>{{ submitLabel }}</span>
       </button>
     </div>
 
@@ -341,6 +334,7 @@
 <script setup lang="ts">
 import type { MoneyTransferBalance } from '~/types/repositories'
 import { BANK_LIST } from '~/constants/banks'
+import { addBalances, transactionEffect } from '~/utils/money-transfer-balance'
 
 // ── Props & Emits ─────────────────────────────────────────────
 interface Props {
@@ -385,7 +379,7 @@ const formData = ref({
   accountName: props.editingData?.accountName ?? '',
   promptpayIdentifierType: (props.editingData?.promptpayIdentifierType ?? 'phone') as 'phone' | 'id_card',
   promptpayIdentifier: props.editingData?.promptpayIdentifier ?? '',
-  amount: props.editingData?.amount ?? 0,
+  amount: (props.editingData?.amount ?? '') as number | '',
   commissionType: (props.editingData?.commissionType ?? 'cash') as 'cash' | 'transfer',
   notes: props.editingData?.notes ?? '',
 })
@@ -414,10 +408,10 @@ if (props.editingData?.commission != null) {
   isCommissionManual.value = true
 }
 
-const commissionInput = computed({
-  get: () => effectiveCommission.value,
-  set: (val: number) => {
-    manualCommission.value = val
+const commissionInput = computed<number | ''>({
+  get: () => effectiveCommission.value || '',
+  set: (val) => {
+    manualCommission.value = Number(val) || 0
     isCommissionManual.value = true
   },
 })
@@ -426,22 +420,67 @@ const commissionInput = computed({
 /**
  * โอนเงิน  → ต้องมียอดในบัญชีธนาคาร (bankAccount) เพียงพอ
  * ถอนเงิน  → ต้องมียอดเงินสด (transferCash) เพียงพอ
- * ฝากเงิน  → เพิ่มยอดเงินสดเสมอ ถือว่าสำเร็จเสมอ
+ * ฝากเงิน  → เพิ่มยอดในบัญชีเสมอ
+ * ใช้แสดงข้อมูลเท่านั้น — การเช็คจริงทำตอนกด "ดำเนินการ" (POST /:id/complete)
  */
+// รายการ completed ถูกนับในยอดปัจจุบันแล้ว — ถอยยอดเดิมออกก่อน ไม่งั้นหักซ้ำ (draft/on_hold ยังไม่นับยอด)
+const ownCountedAmount = computed(() =>
+  props.editingData?.status === 'completed' ? Number(props.editingData.amount) : 0
+)
+const bankAccountBeforeTxn = computed(() => {
+  const bankAccount = Number(props.currentBalance.bankAccount)
+  return formData.value.transactionType === 'transfer'
+    ? bankAccount + ownCountedAmount.value
+    : bankAccount - ownCountedAmount.value
+})
+const transferCashBeforeTxn = computed(() => Number(props.currentBalance.transferCash) + ownCountedAmount.value)
+
 const hasSufficientBalance = computed(() => {
   const { transactionType } = formData.value
   const amt = Number(formData.value.amount)
-  if (transactionType === 'transfer') return Number(props.currentBalance.bankAccount) >= amt
-  if (transactionType === 'withdrawal') return Number(props.currentBalance.transferCash) >= amt
+  if (transactionType === 'transfer') return bankAccountBeforeTxn.value >= amt
+  if (transactionType === 'withdrawal') return transferCashBeforeTxn.value >= amt
   return true // owner_deposit always completes
+})
+
+// completed → พักรายการ: server คืนยอดของรายการตามที่บันทึกไว้ — ยอดหลังคืน = ยอดปัจจุบัน − ผลของรายการ
+const balancesAfterHold = computed(() => {
+  if (statusTarget.value !== 'on_hold' || !props.editingData) return null
+  const current = {
+    bankAccount: Number(props.currentBalance.bankAccount) || 0,
+    transferCash: Number(props.currentBalance.transferCash) || 0,
+    serviceFeeCash: Number(props.currentBalance.serviceFeeCash) || 0,
+    serviceFeeTransfer: Number(props.currentBalance.serviceFeeTransfer) || 0,
+  }
+  return addBalances(current, transactionEffect(props.editingData), -1)
+})
+// ยอดที่จะติดลบหลังพักรายการ — เตือนแต่ยังบันทึกได้ (BUG-057, Owner 21 พ.ย. 2569)
+const negativeAfterHold = computed(() => {
+  const after = balancesAfterHold.value
+  if (!after) return []
+  return [
+    { label: 'ยอดเงินในบัญชี', value: after.bankAccount },
+    { label: 'ยอดเงินสด (โอน)', value: after.transferCash },
+  ].filter(b => b.value < 0)
 })
 
 /** ข้อความและยอดที่แสดงใน banner ตามประเภทรายการ */
 const bannerInfo = computed(() => {
   const { transactionType } = formData.value
   const amt = Number(formData.value.amount)
-  const bankAccount = Number(props.currentBalance.bankAccount)
-  const transferCash = Number(props.currentBalance.transferCash)
+  const bankAccount = bankAccountBeforeTxn.value
+  const transferCash = transferCashBeforeTxn.value
+
+  // completed → พักรายการ: ยอดของรายการถูกคืน — แสดงยอดปัจจุบัน → ยอดหลังคืน (BUG-050)
+  if (balancesAfterHold.value) {
+    const useCash = transactionType === 'withdrawal'
+    return {
+      balanceLabel: useCash ? 'ยอดเงินสด' : 'ยอดเงินในบัญชี',
+      current: Number(useCash ? props.currentBalance.transferCash : props.currentBalance.bankAccount),
+      after: useCash ? balancesAfterHold.value.transferCash : balancesAfterHold.value.bankAccount,
+      ok: negativeAfterHold.value.length === 0,
+    }
+  }
 
   if (transactionType === 'transfer') {
     return {
@@ -471,11 +510,6 @@ const bannerInfo = computed(() => {
 // ── Helpers ───────────────────────────────────────────────────
 const { formatCurrency, getStatusLabel, getStatusBadgeVariant } = useMoneyTransferHelpers()
 
-// ── New transaction status (สำเร็จ / ไม่สำเร็จ) ───────────────
-const newTransactionStatus = ref<'completed' | 'cancelled'>(
-  (props.editingData?.status as 'completed' | 'cancelled') ?? 'completed'
-)
-
 // ── Status Change ────────────────────────────────────────────
 // Auto-pre-select edit_only only when completed + has previous note
 const statusTarget = ref<'edit_only' | 'on_hold' | 'completed' | 'cancelled' | ''>(
@@ -486,6 +520,9 @@ const previousStatusNote = computed(() => props.editingData?.statusNote ?? '')
 const alreadyEdited = computed(() => isEditOnly.value && !!previousStatusNote.value)
 const isStatusChangeMode = computed(() => !!props.statusChange)
 const isEditOnly = computed(() => statusTarget.value === 'edit_only')
+const isCancelHold = computed(
+  () => props.statusChange?.currentStatus === 'on_hold' && statusTarget.value === 'cancelled'
+)
 // Lock ประเภทรายการเมื่ออยู่ในโหมดแก้ไข/เปลี่ยนสถานะ หรือ preset มา
 const isTypeLocked = computed(() => isStatusChangeMode.value || !!props.editingData || !!props.presetType)
 
@@ -497,6 +534,14 @@ watch(
   },
   { immediate: true }
 )
+// รายการใหม่ โอน/ถอน → server บันทึกเป็น draft (คิว) เสมอ; ฝากเงิน → completed ทันที
+const isQueuedOnCreate = computed(
+  () => !props.editingData && formData.value.transactionType !== 'owner_deposit'
+)
+const submitLabel = computed(() => {
+  if (isStatusChangeMode.value) return isEditOnly.value ? 'บันทึกการแก้ไข' : 'บันทึกและเปลี่ยนสถานะ'
+  return isQueuedOnCreate.value ? 'บันทึกเข้าคิว' : 'บันทึก'
+})
 const needsStatusNote = computed(() => isStatusChangeMode.value && statusTarget.value !== '' && !alreadyEdited.value)
 
 // ── Validation & Submit ───────────────────────────────────────
@@ -506,7 +551,7 @@ const errorMessage = ref('')
 function handleSubmit() {
   errorMessage.value = ''
 
-  if (formData.value.amount <= 0) {
+  if (Number(formData.value.amount) <= 0) {
     errorMessage.value = 'กรุณากรอกจำนวนเงิน'
     return
   }
@@ -549,15 +594,16 @@ function handleSubmit() {
     datetime,
     transactionType: formData.value.transactionType,
     channel: formData.value.transactionType === 'transfer' ? formData.value.channel : undefined,
-    amount: formData.value.amount,
+    amount: Number(formData.value.amount),
     commission: effectiveCommission.value,
     commissionType: formData.value.commissionType,
     notes: formData.value.notes,
     recordedBy: props.recordedBy,
     recordedByName: props.recordedByName,
-    status: isStatusChangeMode.value
-      ? (isEditOnly.value ? props.statusChange!.currentStatus : statusTarget.value)
-      : newTransactionStatus.value,
+    // New/draft: status is decided by the server (draft queue) — only status-change mode sends one
+    ...(isStatusChangeMode.value
+      ? { status: isEditOnly.value ? props.statusChange!.currentStatus : statusTarget.value }
+      : {}),
     // Save statusNote for edit_only (persisted on transaction record)
     ...(isStatusChangeMode.value && statusNote.value.trim() ? { statusNote: statusNote.value.trim() } : {}),
   }
@@ -606,7 +652,7 @@ watch(
     formData.value.accountName = val.accountName ?? ''
     formData.value.promptpayIdentifierType = val.promptpayIdentifierType ?? 'phone'
     formData.value.promptpayIdentifier = val.promptpayIdentifier ?? ''
-    formData.value.amount = val.amount ?? 0
+    formData.value.amount = val.amount ?? ''
     formData.value.commissionType = val.commissionType ?? 'cash'
     formData.value.notes = val.notes ?? ''
     if (val.commission != null) {

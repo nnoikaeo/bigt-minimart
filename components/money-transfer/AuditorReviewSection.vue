@@ -3,6 +3,7 @@ import { useMoneyTransferStore } from '~/stores/money-transfer'
 import { useLogger } from '~/composables/useLogger'
 import { usePermissions } from '~/composables/usePermissions'
 import { ROLES } from '~/types/permissions'
+import { computeBalanceImpacts } from '~/utils/money-transfer-balance'
 import type { TableColumn } from '~/components/shared/TransactionTable.vue'
 import type { CashVerificationRow } from '~/components/shared/CashVerificationTable.vue'
 import {
@@ -33,7 +34,7 @@ const errorMessage = ref('')
 const txnIssueStatus = ref<Record<string, true>>({})
 const auditorCashTransferWithdrawal = ref<number | null>(null)
 const auditorCashServiceFee = ref<number | null>(null)
-const bankStatementAmount = ref<number>(0)
+const bankStatementAmount = ref<number | ''>('')
 const issueDetails = ref('')
 const showAuditorTransactions = ref(false)
 const showAuditorTxnsReadonly = ref(false)
@@ -45,6 +46,17 @@ const isSubmittingAction = ref(false)
 // ─── Verify modal ─────────────────────────────────────────────────────────────
 const showVerifyModal = ref(false)
 const verifyingTransaction = ref<any>(null)
+// ยอดก่อน → หลัง คำนวณใหม่จากยอดเริ่มต้น + รายการที่สำเร็จตามลำดับเวลาที่ดำเนินการ (BUG-056)
+// ไม่มียอดเริ่มต้น (ข้อมูลเก่า) → ใช้ snapshot ที่บันทึกไว้
+const verifyingImpact = computed(() => {
+  const txn = verifyingTransaction.value
+  if (!txn || txn.status !== 'completed') return null
+  const opening = store.currentBalance?.openingBalance
+  const live = opening != null
+    ? computeBalanceImpacts(store.getTransactionsByDate(props.date), opening).get(txn.id)
+    : undefined
+  return live ?? txn.balanceImpact ?? null
+})
 
 // ─── Sticky action bar ────────────────────────────────────────────────────────
 const auditorActionsRef = ref<HTMLElement | null>(null)
@@ -91,12 +103,19 @@ const expectedServiceFee = computed(() =>
 )
 
 const txnsWithIssues = computed(() => Object.keys(txnIssueStatus.value).length)
+const hasFindings = computed(() => issueDetails.value.trim() !== '')
+// Bank Statement + both cash counts are required for either confirm button (same as BP, BUG-026)
 const canSubmitAudit = computed(
-  () => auditorCashTransferWithdrawal.value !== null && auditorCashServiceFee.value !== null
+  () =>
+    bankStatementAmount.value !== '' &&
+    typeof auditorCashTransferWithdrawal.value === 'number' &&
+    typeof auditorCashServiceFee.value === 'number'
 )
-const canSubmitAuditWithIssues = computed(
-  () => canSubmitAudit.value && issueDetails.value.trim() !== ''
-)
+// Send-back needs a reason (same as BP)
+const canSendBack = computed(() => hasFindings.value)
+// Audit form after Manager fixed a sent-back day (correctionNotes kept from the send-back)
+const canShowAuditForm = computed(() => store.isStep2Complete && !store.isAudited)
+const isReaudit = computed(() => canShowAuditForm.value && !!store.currentSummary?.correctionNotes)
 const openingBalance = computed(() => store.currentBalance?.openingBalance ?? 0)
 const closingBalance = computed(
   () => store.currentSummary?.step1?.finalBalances?.bankAccount ?? store.currentBalance?.bankAccount ?? 0
@@ -122,7 +141,21 @@ const auditorDiffTotal = computed(() =>
     ? (auditorDiffTransferWithdrawal.value ?? 0) + (auditorDiffServiceFee.value ?? 0)
     : null
 )
-const bankBalanceDiff = computed(() => bankStatementAmount.value - closingBalance.value)
+const bankBalanceDiff = computed(() =>
+  bankStatementAmount.value === '' ? null : bankStatementAmount.value - closingBalance.value
+)
+const hasDiscrepancy = computed(
+  () =>
+    (bankBalanceDiff.value !== null && bankBalanceDiff.value !== 0) ||
+    txnsWithIssues.value > 0 ||
+    !!step2Data.value?.hasDiscrepancies ||
+    (auditorDiffTransferWithdrawal.value !== null && auditorDiffTransferWithdrawal.value !== 0) ||
+    (auditorDiffServiceFee.value !== null && auditorDiffServiceFee.value !== 0)
+)
+// "ยืนยันการตรวจสอบ" means nothing to report; anything found goes through "ยืนยันพร้อมหมายเหตุ" (same as BP)
+const needsNotedConfirm = computed(() => hasDiscrepancy.value || hasFindings.value)
+const canConfirmClean = computed(() => canSubmitAudit.value && !needsNotedConfirm.value)
+const canSubmitAuditWithIssues = computed(() => canSubmitAudit.value && hasFindings.value)
 
 const auditResultSummary = computed(() => {
   const audit = store.currentSummary?.auditorVerification
@@ -146,7 +179,7 @@ const mtAuditCashVerificationRows = computed<CashVerificationRow[]>(() => {
 })
 
 const showStickyAuditorActions = computed(
-  () => store.isStep2Complete && (!store.isAudited || props.isNeedsCorrection) && !isAuditorActionsVisible.value
+  () => canShowAuditForm.value && !isAuditorActionsVisible.value
 )
 
 const mtColumns: TableColumn[] = [
@@ -157,22 +190,6 @@ const mtColumns: TableColumn[] = [
   { key: 'commission', label: 'ค่าบริการ', align: 'right', component: 'commission' },
   { key: 'status', label: 'สถานะ', align: 'center', component: 'status' },
 ]
-
-// ─── Pre-fill when returning to needs_correction ──────────────────────────────
-watch(() => store.currentSummary, (summary) => {
-  if (summary?.workflowStatus === 'needs_correction' && summary.auditorVerification) {
-    const audit = summary.auditorVerification
-    if (audit.auditorCash) {
-      auditorCashTransferWithdrawal.value = audit.auditorCash.transferWithdrawal ?? null
-      auditorCashServiceFee.value = audit.auditorCash.serviceFee ?? null
-    }
-    bankStatementAmount.value = audit.bankStatementAmount ?? 0
-    issueDetails.value = audit.auditNotes || ''
-    if (audit.txnIssueStatus) {
-      txnIssueStatus.value = { ...audit.txnIssueStatus }
-    }
-  }
-}, { immediate: true })
 
 // ─── Sticky observer ──────────────────────────────────────────────────────────
 onMounted(() => {
@@ -212,15 +229,16 @@ function openVerifyModal(txn: any) {
 }
 
 async function handleApproveAudit() {
-  if (!canSubmitAudit.value) return
+  if (!canConfirmClean.value) return
   isSubmittingAction.value = true
   try {
     const hasIssues = issueDetails.value.trim() !== '' || txnsWithIssues.value > 0
     await store.submitAudit(props.date, {
       transactionsVerified: auditTransactionList.value.length,
       transactionsWithIssues: txnsWithIssues.value,
-      bankStatementVerified: bankStatementAmount.value > 0,
-      bankStatementAmount: bankStatementAmount.value || undefined,
+      bankStatementVerified: Number(bankStatementAmount.value) > 0,
+      bankStatementAmount: bankStatementAmount.value === '' ? undefined : bankStatementAmount.value,
+      bankBalanceMatches: bankBalanceDiff.value === 0,
       auditorCash: (auditorCashTransferWithdrawal.value !== null && auditorCashServiceFee.value !== null)
         ? {
             transferWithdrawal: auditorCashTransferWithdrawal.value,
@@ -251,8 +269,9 @@ async function handleAuditWithIssues() {
     await store.submitAudit(props.date, {
       transactionsVerified: auditTransactionList.value.length,
       transactionsWithIssues: txnsWithIssues.value,
-      bankStatementVerified: bankStatementAmount.value > 0,
-      bankStatementAmount: bankStatementAmount.value || undefined,
+      bankStatementVerified: Number(bankStatementAmount.value) > 0,
+      bankStatementAmount: bankStatementAmount.value === '' ? undefined : bankStatementAmount.value,
+      bankBalanceMatches: bankBalanceDiff.value === 0,
       auditorCash: (auditorCashTransferWithdrawal.value !== null && auditorCashServiceFee.value !== null)
         ? {
             transferWithdrawal: auditorCashTransferWithdrawal.value,
@@ -283,7 +302,7 @@ async function handleRejectAudit() {
     await store.submitAudit(props.date, {
       transactionsVerified: auditTransactionList.value.length,
       transactionsWithIssues: txnsWithIssues.value,
-      bankStatementVerified: bankStatementAmount.value > 0,
+      bankStatementVerified: Number(bankStatementAmount.value) > 0,
       auditResult: 'rejected',
       auditNotes: issueDetails.value || 'ส่งคืน Manager เพื่อแก้ไข',
       issuesFound: issueDetails.value || 'ส่งคืนแก้ไข',
@@ -309,21 +328,38 @@ async function handleRejectAudit() {
     <!-- Auditor Active Form                                                    -->
     <!-- Visible: Auditor + (step2 complete & NOT audited) OR needs_correction  -->
     <!-- ══════════════════════════════════════════════════════════════════════ -->
-    <section v-if="store.isStep2Complete && (!store.isAudited || isNeedsCorrection)" class="mt-6">
-      <!-- Owner correction reason banner -->
-      <div v-if="isNeedsCorrection && store.currentSummary?.ownerApproval?.ownerNotes" class="mb-4 p-4 rounded-xl border border-red-200 bg-red-50">
-        <div class="flex items-start gap-3">
-          <ExclamationTriangleIcon class="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
-          <div>
-            <p class="font-semibold text-red-800 text-sm">Owner ขอให้แก้ไข</p>
-            <p class="text-sm text-red-700 mt-1">{{ store.currentSummary.ownerApproval.ownerNotes }}</p>
-          </div>
+    <!-- Sent back: waiting for Manager (same as BP) -->
+    <div
+      v-if="isNeedsCorrection && !store.isStep2Complete"
+      class="mb-4 rounded-xl border border-amber-300 bg-amber-50 px-5 py-4"
+    >
+      <div class="flex items-start gap-3">
+        <ExclamationTriangleIcon class="mt-0.5 h-5 w-5 flex-shrink-0 text-amber-600" />
+        <div>
+          <p class="font-semibold text-amber-800">ส่งคืนให้ Manager แก้ไขแล้ว — รอ Manager ตรวจนับเงินสดใหม่</p>
+          <p v-if="store.currentSummary?.correctionNotes" class="mt-1 text-sm text-amber-700 whitespace-pre-wrap">หมายเหตุ: {{ store.currentSummary.correctionNotes }}</p>
         </div>
       </div>
+    </div>
 
+    <!-- Re-audit after Manager's correction -->
+    <div
+      v-if="isReaudit"
+      class="mt-6 mb-4 rounded-xl border border-amber-300 bg-amber-50 px-5 py-4"
+    >
+      <div class="flex items-start gap-3">
+        <ExclamationTriangleIcon class="mt-0.5 h-5 w-5 flex-shrink-0 text-amber-600" />
+        <div>
+          <p class="font-semibold text-amber-800">ตรวจสอบซ้ำ — Manager แก้ไขแล้ว</p>
+          <p class="mt-1 text-sm text-amber-700 whitespace-pre-wrap">หมายเหตุเดิม: {{ store.currentSummary?.correctionNotes }}</p>
+        </div>
+      </div>
+    </div>
+
+    <section v-if="canShowAuditForm" class="mt-6">
       <div class="flex items-center gap-3 mb-4">
         <h2 class="text-base font-semibold text-gray-700">🔍 ตรวจสอบบริการโอนเงิน</h2>
-        <BaseBadge v-if="isNeedsCorrection" variant="error" size="sm">🔄 ตรวจสอบใหม่</BaseBadge>
+        <BaseBadge v-if="isReaudit" variant="error" size="sm">🔄 ตรวจสอบซ้ำ</BaseBadge>
         <BaseBadge v-else variant="warning" size="sm">⏳ รอตรวจสอบ</BaseBadge>
       </div>
 
@@ -341,8 +377,8 @@ async function handleRejectAudit() {
             <div class="bg-gray-50 rounded-lg p-3 flex items-center self-end mb-1">
               <div>
                 <div class="text-xs text-gray-500 mb-1">ผลต่าง (Bank Statement − ยอดปิด)</div>
-                <div :class="['font-bold text-base', bankBalanceDiff === 0 ? 'text-green-700' : 'text-red-700']">
-                  {{ bankBalanceDiff === 0 ? '✅ ตรงกัน' : (bankBalanceDiff > 0 ? '+' : '') + formatCurrency(bankBalanceDiff) }}
+                <div :class="['font-bold text-base', bankBalanceDiff === null ? 'text-gray-400' : bankBalanceDiff === 0 ? 'text-green-700' : 'text-red-700']">
+                  {{ bankBalanceDiff === null ? '—' : bankBalanceDiff === 0 ? '✅ ตรงกัน' : (bankBalanceDiff > 0 ? '+' : '') + formatCurrency(bankBalanceDiff) }}
                 </div>
               </div>
             </div>
@@ -487,26 +523,35 @@ async function handleRejectAudit() {
         ⚠️ พบ {{ txnsWithIssues }} รายการมีปัญหาในรายการธุรกรรม
       </div>
 
+      <p v-if="canSubmitAudit && needsNotedConfirm" class="text-right text-sm text-amber-700">
+        พบผลต่างหรือมีรายละเอียดปัญหา — ใช้ปุ่ม "ยืนยันพร้อมหมายเหตุ"
+      </p>
+
       <!-- Action Buttons -->
       <div ref="auditorActionsRef" class="flex flex-col sm:flex-row items-center justify-between gap-4 py-4">
-        <BaseButton variant="danger" :disabled="isNeedsCorrection" @click="showAuditRejectConfirm = true">
+        <BaseButton variant="danger" :disabled="!canSendBack" :title="!canSendBack ? 'กรอกรายละเอียดปัญหาก่อน' : ''" @click="showAuditRejectConfirm = true">
           <XCircleIcon class="w-4 h-4" />
           ส่งคืนแก้ไข
         </BaseButton>
         <div class="flex flex-col sm:flex-row gap-3">
           <BaseButton
             variant="secondary"
-            class="border-amber-400 text-amber-700 hover:bg-amber-50"
+            class="border border-amber-400 !bg-amber-50 !text-amber-800 hover:!bg-amber-100 disabled:opacity-50"
             :disabled="!canSubmitAuditWithIssues"
-            :title="!canSubmitAuditWithIssues ? 'กรอกรายละเอียดปัญหาก่อน' : ''"
+            :title="!canSubmitAudit ? 'กรอก Bank Statement และยอดนับให้ครบก่อน' : !hasFindings ? 'กรอกรายละเอียดปัญหาก่อน' : ''"
             @click="showAuditWithIssuesConfirm = true"
           >
             <ExclamationTriangleIcon class="w-4 h-4" />
             ยืนยันพร้อมหมายเหตุ
           </BaseButton>
-          <BaseButton variant="success" :disabled="!canSubmitAudit" @click="showAuditApproveConfirm = true">
+          <BaseButton
+            variant="success"
+            :disabled="!canConfirmClean"
+            :title="!canSubmitAudit ? 'กรอก Bank Statement และยอดนับให้ครบก่อน' : needsNotedConfirm ? 'พบผลต่างหรือมีรายละเอียดปัญหา — ใช้ ยืนยันพร้อมหมายเหตุ' : ''"
+            @click="showAuditApproveConfirm = true"
+          >
             <CheckCircleIcon class="w-4 h-4" />
-            {{ isNeedsCorrection ? 'ส่งตรวจสอบใหม่' : 'ยืนยันการตรวจสอบ' }}
+            ยืนยันการตรวจสอบ
           </BaseButton>
         </div>
       </div>
@@ -516,7 +561,7 @@ async function handleRejectAudit() {
     <!-- Audit Result — Read-only CollapsibleSection                            -->
     <!-- ══════════════════════════════════════════════════════════════════════ -->
     <CollapsibleSection
-      v-if="store.isAudited && !(isAuditor && isNeedsCorrection)"
+      v-if="store.isAudited"
       icon="🔍"
       title="ผลตรวจสอบ Auditor"
       :badge="{ label: '✅ ตรวจสอบแล้ว', variant: 'success' }"
@@ -616,23 +661,23 @@ async function handleRejectAudit() {
         v-if="showStickyAuditorActions"
         class="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 shadow-lg px-4 py-3 flex items-center justify-between gap-2 z-50 sm:hidden"
       >
-        <BaseButton variant="danger" size="sm" :disabled="isNeedsCorrection" @click="showAuditRejectConfirm = true">
+        <BaseButton variant="danger" size="sm" :disabled="!canSendBack" @click="showAuditRejectConfirm = true">
           <XCircleIcon class="w-4 h-4" />
           ส่งคืนแก้ไข
         </BaseButton>
         <BaseButton
           variant="secondary"
           size="sm"
-          class="border-amber-400 text-amber-700 hover:bg-amber-50"
+          class="border border-amber-400 !bg-amber-50 !text-amber-800 hover:!bg-amber-100 disabled:opacity-50"
           :disabled="!canSubmitAuditWithIssues"
           @click="showAuditWithIssuesConfirm = true"
         >
           <ExclamationTriangleIcon class="w-4 h-4" />
           ยืนยัน+หมายเหตุ
         </BaseButton>
-        <BaseButton variant="success" size="sm" :disabled="!canSubmitAudit" @click="showAuditApproveConfirm = true">
+        <BaseButton variant="success" size="sm" :disabled="!canConfirmClean" @click="showAuditApproveConfirm = true">
           <CheckCircleIcon class="w-4 h-4" />
-          {{ isNeedsCorrection ? 'ส่งใหม่' : 'ยืนยัน' }}
+          ยืนยัน
         </BaseButton>
       </div>
     </Teleport>
@@ -674,7 +719,7 @@ async function handleRejectAudit() {
           <div class="text-gray-900">{{ verifyingTransaction.notes }}</div>
         </div>
         <!-- Balance Impact -->
-        <div v-if="verifyingTransaction.balanceImpact && verifyingTransaction.status === 'completed'" class="border-t border-gray-100 pt-3">
+        <div v-if="verifyingImpact" class="border-t border-gray-100 pt-3" data-testid="balance-impact">
           <div class="text-gray-500 text-xs font-medium mb-2 uppercase tracking-wide">ผลกระทบต่อยอดเงิน</div>
           <div class="bg-gray-50 rounded-lg p-3 space-y-2 text-sm">
             <div class="grid grid-cols-3 gap-2 text-xs text-gray-400 font-medium pb-1 border-b border-gray-200">
@@ -682,13 +727,13 @@ async function handleRejectAudit() {
             </div>
             <div class="grid grid-cols-3 gap-2">
               <span class="text-gray-600">เงินในบัญชี</span>
-              <span class="text-right text-gray-700">{{ formatCurrency(verifyingTransaction.balanceImpact.bankAccountBefore) }}</span>
-              <span class="text-right font-semibold" :class="verifyingTransaction.balanceImpact.bankAccountAfter === verifyingTransaction.balanceImpact.bankAccountBefore ? 'text-gray-900' : verifyingTransaction.balanceImpact.bankAccountAfter > verifyingTransaction.balanceImpact.bankAccountBefore ? 'text-green-700' : 'text-red-600'">{{ formatCurrency(verifyingTransaction.balanceImpact.bankAccountAfter) }}</span>
+              <span class="text-right text-gray-700">{{ formatCurrency(verifyingImpact.bankAccountBefore) }}</span>
+              <span class="text-right font-semibold" :class="verifyingImpact.bankAccountAfter === verifyingImpact.bankAccountBefore ? 'text-gray-900' : verifyingImpact.bankAccountAfter > verifyingImpact.bankAccountBefore ? 'text-green-700' : 'text-red-600'">{{ formatCurrency(verifyingImpact.bankAccountAfter) }}</span>
             </div>
             <div class="grid grid-cols-3 gap-2">
               <span class="text-gray-600">เงินสด (โอน/ถอน)</span>
-              <span class="text-right text-gray-700">{{ formatCurrency(verifyingTransaction.balanceImpact.transferCashBefore) }}</span>
-              <span class="text-right font-semibold" :class="verifyingTransaction.balanceImpact.transferCashAfter === verifyingTransaction.balanceImpact.transferCashBefore ? 'text-gray-900' : verifyingTransaction.balanceImpact.transferCashAfter > verifyingTransaction.balanceImpact.transferCashBefore ? 'text-green-700' : 'text-red-600'">{{ formatCurrency(verifyingTransaction.balanceImpact.transferCashAfter) }}</span>
+              <span class="text-right text-gray-700">{{ formatCurrency(verifyingImpact.transferCashBefore) }}</span>
+              <span class="text-right font-semibold" :class="verifyingImpact.transferCashAfter === verifyingImpact.transferCashBefore ? 'text-gray-900' : verifyingImpact.transferCashAfter > verifyingImpact.transferCashBefore ? 'text-green-700' : 'text-red-600'">{{ formatCurrency(verifyingImpact.transferCashAfter) }}</span>
             </div>
           </div>
         </div>
@@ -732,7 +777,7 @@ async function handleRejectAudit() {
       :open="showAuditWithIssuesConfirm"
       title="ยืนยันพร้อมหมายเหตุ"
       message="ยืนยันผลการ Audit (มีปัญหา/หมายเหตุ) และส่งให้ Owner อนุมัติหรือไม่? Owner จะเห็นหมายเหตุที่ระบุไว้"
-      confirm-label="ยืนยัน"
+      confirm-text="ยืนยัน"
       variant="warning"
       :loading="isSubmittingAction"
       @confirm="handleAuditWithIssues"

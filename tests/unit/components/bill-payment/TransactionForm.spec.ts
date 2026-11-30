@@ -81,71 +81,78 @@ describe('TransactionForm', () => {
     mockResetCommission.mockClear()
   })
 
-  // ─── Transaction type radios ────────────────────────────────────────────────
+  // ─── Transaction type buttons ───────────────────────────────────────────────
 
-  describe('transaction type radios', () => {
-    it('renders bill_payment radio option', () => {
+  describe('transaction type buttons', () => {
+    it('renders bill_payment and owner_deposit buttons', () => {
       const wrapper = mountForm()
-      expect(wrapper.findAll('input[type="radio"]').some(r => r.element.value === 'bill_payment')).toBe(true)
+      const values = wrapper.findAll('.txn-type-group button').map(b => b.attributes('data-value'))
+      expect(values).toEqual(['bill_payment', 'owner_deposit'])
     })
 
-    it('renders owner_deposit radio option', () => {
-      const wrapper = mountForm()
-      expect(wrapper.findAll('input[type="radio"]').some(r => r.element.value === 'owner_deposit')).toBe(true)
+    it('highlights the preset transaction type', async () => {
+      const wrapper = mountForm({ presetType: 'owner_deposit' })
+      await nextTick()
+      expect(wrapper.find('.txn-type-group button[data-value="owner_deposit"]').classes()).toContain('bg-primary')
     })
 
-    it('renders four transaction status radio options', () => {
+    it('does not render status radios for a new transaction (server queues it)', () => {
       const wrapper = mountForm()
       const statusValues = ['completed', 'draft', 'on_hold', 'cancelled']
       statusValues.forEach(v =>
-        expect(wrapper.findAll('input[type="radio"]').some(r => r.element.value === v)).toBe(true),
+        expect(wrapper.findAll('input[type="radio"]').some(r => r.element.value === v)).toBe(false),
       )
     })
   })
 
-  // ─── billType dropdown visibility ──────────────────────────────────────────
+  // ─── billType buttons visibility ──────────────────────────────────────────
 
-  describe('billType dropdown visibility', () => {
-    it('hides billType dropdown when no transactionType is selected', () => {
+  describe('billType buttons visibility', () => {
+    it('hides billType buttons when no transactionType is selected', () => {
       const wrapper = mountForm()
-      expect(wrapper.find('.base-select').exists()).toBe(false)
+      expect(wrapper.find('.bill-type-group').exists()).toBe(false)
     })
 
-    it('shows billType dropdown when bill_payment radio is selected', async () => {
-      const wrapper = mountForm()
-      const radio = wrapper.findAll('input[type="radio"]').find(r => r.element.value === 'bill_payment')
-      radio.element.checked = true
-      await radio.trigger('change')
-      expect(wrapper.find('.base-select').exists()).toBe(true)
+    it('selects a bill type with one click on its button', async () => {
+      const wrapper = mountForm({ presetType: 'bill_payment' })
+      await nextTick()
+      const buttons = wrapper.findAll('.bill-type-group button')
+      expect(buttons.map(b => b.text())).toEqual(['สาธารณูปโภค', 'โทรคมนาคม', 'สินเชื่อ', 'อื่นๆ'])
+      await buttons[2]!.trigger('click')
+      expect(buttons[2]!.classes()).toContain('bg-primary')
     })
 
-    it('hides billType dropdown when owner_deposit radio is selected', async () => {
+    it('shows billType buttons when bill_payment button is clicked', async () => {
       const wrapper = mountForm()
-      const ownerRadio = wrapper.findAll('input[type="radio"]').find(r => r.element.value === 'owner_deposit')
-      ownerRadio.element.checked = true
-      await ownerRadio.trigger('change')
-      expect(wrapper.find('.base-select').exists()).toBe(false)
+      await wrapper.find('.txn-type-group button[data-value="bill_payment"]').trigger('click')
+      expect(wrapper.find('.bill-type-group').exists()).toBe(true)
+    })
+
+    it('hides billType buttons when owner_deposit button is clicked', async () => {
+      const wrapper = mountForm()
+      await wrapper.find('.txn-type-group button[data-value="owner_deposit"]').trigger('click')
+      expect(wrapper.find('.bill-type-group').exists()).toBe(false)
     })
   })
 
   // ─── presetType prop ────────────────────────────────────────────────────────
 
   describe('presetType prop', () => {
-    it('shows billType dropdown when presetType is bill_payment', async () => {
+    it('shows billType buttons when presetType is bill_payment', async () => {
       const wrapper = mountForm({ presetType: 'bill_payment' })
       await nextTick()
-      expect(wrapper.find('.base-select').exists()).toBe(true)
+      expect(wrapper.find('.bill-type-group').exists()).toBe(true)
     })
 
-    it('hides billType dropdown when presetType is owner_deposit', async () => {
+    it('hides billType buttons when presetType is owner_deposit', async () => {
       const wrapper = mountForm({ presetType: 'owner_deposit' })
       await nextTick()
-      expect(wrapper.find('.base-select').exists()).toBe(false)
+      expect(wrapper.find('.bill-type-group').exists()).toBe(false)
     })
 
     it('renders form without preset selection when presetType is empty string', () => {
       const wrapper = mountForm({ presetType: '' })
-      expect(wrapper.find('.base-select').exists()).toBe(false)
+      expect(wrapper.find('.bill-type-group').exists()).toBe(false)
     })
   })
 
@@ -162,16 +169,28 @@ describe('TransactionForm', () => {
       const wrapper = mountForm()
       expect(wrapper.text()).toContain('เพิ่มรายการ')
     })
+
+    it('shows บันทึกเข้าคิว label + queue hint for a new bill_payment', async () => {
+      const wrapper = mountForm({ presetType: 'bill_payment' })
+      await nextTick()
+      expect(wrapper.text()).toContain('บันทึกเข้าคิว')
+      expect(wrapper.text()).toContain('รอดำเนินการ')
+    })
   })
 
   // ─── Cancel button ──────────────────────────────────────────────────────────
 
   describe('cancel button', () => {
-    it('emits cancel when cancel button is clicked', async () => {
+    it('emits cancel when the close button is clicked', async () => {
       const wrapper = mountForm()
-      const cancelBtn = wrapper.findAll('.base-btn').find(b => b.text().includes('ยกเลิก'))
-      await cancelBtn.trigger('click')
+      const closeBtn = wrapper.findAll('.base-btn').find(b => b.text() === 'ปิด')
+      await closeBtn.trigger('click')
       expect(wrapper.emitted('cancel')).toBeTruthy()
+    })
+
+    it('does not label the close button "ยกเลิก", which is also a status choice', () => {
+      const wrapper = mountForm()
+      expect(wrapper.findAll('.base-btn').some(b => b.text() === 'ยกเลิก')).toBe(false)
     })
   })
 
@@ -197,18 +216,18 @@ describe('TransactionForm', () => {
       expect(wrapper.text()).toContain('บันทึกการแก้ไข')
     })
 
-    it('shows billType dropdown when editingData has bill_payment type', async () => {
+    it('shows billType buttons when editingData has bill_payment type', async () => {
       const wrapper = mountForm({ editingData })
       await nextTick()
-      expect(wrapper.find('.base-select').exists()).toBe(true)
+      expect(wrapper.find('.bill-type-group').exists()).toBe(true)
     })
 
-    it('hides billType dropdown when editingData has owner_deposit type', async () => {
+    it('hides billType buttons when editingData has owner_deposit type', async () => {
       const wrapper = mountForm({
         editingData: { ...editingData, transactionType: 'owner_deposit', billType: undefined },
       })
       await nextTick()
-      expect(wrapper.find('.base-select').exists()).toBe(false)
+      expect(wrapper.find('.bill-type-group').exists()).toBe(false)
     })
   })
 
@@ -240,25 +259,51 @@ describe('TransactionForm', () => {
 
   // ─── statusNote field visibility ────────────────────────────────────────────
 
-  describe('statusNote field', () => {
-    it('hides statusNote input when status is completed (default)', () => {
-      const wrapper = mountForm()
-      // Default: 2 BaseInput (amount + customerName), no statusNote
-      const inputs = wrapper.findAll('.base-input')
-      expect(inputs).toHaveLength(2)
+  describe('status picker + statusNote field', () => {
+    const completedTxn = {
+      id: 'txn-001',
+      date: '2026-04-14',
+      timestamp: '2026-04-14T10:00:00Z',
+      transactionType: 'bill_payment' as const,
+      billType: 'utility' as const,
+      amount: 1500,
+      commission: 30,
+      status: 'completed' as const,
+      recordedBy: 'user-001',
+      recordedAt: '2026-04-14T10:00:00Z',
+    }
+
+    it('hides statusNote input for a new transaction', async () => {
+      const wrapper = mountForm({ presetType: 'bill_payment' })
+      await nextTick()
+      // 2 BaseInput (amount + customerName), no statusNote
+      expect(wrapper.findAll('.base-input')).toHaveLength(2)
     })
 
-    it('shows statusNote input when draft status is selected', async () => {
-      const wrapper = mountForm()
-      const draftRadio = wrapper.findAll('input[type="radio"]').find(r => r.element.value === 'draft')
-      draftRadio.element.checked = true
-      await draftRadio.trigger('change')
-      // Now 3 BaseInputs: amount + customerName + statusNote
-      expect(wrapper.findAll('.base-input')).toHaveLength(3)
+    it('hides customerName input for owner_deposit', async () => {
+      const wrapper = mountForm({ presetType: 'owner_deposit' })
+      await nextTick()
+      // amount only
+      expect(wrapper.findAll('.base-input')).toHaveLength(1)
+    })
+
+    it('renders completed / on_hold / cancelled radios (no draft) when editing a completed record', async () => {
+      const wrapper = mountForm({ editingData: completedTxn })
+      await nextTick()
+      const values = wrapper.findAll('input[type="radio"]').map(r => r.element.value)
+      expect(values).toEqual(expect.arrayContaining(['completed', 'on_hold', 'cancelled']))
+      expect(values).not.toContain('draft')
+    })
+
+    it('hides the status picker when editing a draft (stays in queue)', async () => {
+      const wrapper = mountForm({ editingData: { ...completedTxn, status: 'draft' } })
+      await nextTick()
+      expect(wrapper.findAll('input[type="radio"]').some(r => r.element.value === 'completed')).toBe(false)
     })
 
     it('shows statusNote input when on_hold status is selected', async () => {
-      const wrapper = mountForm()
+      const wrapper = mountForm({ editingData: completedTxn })
+      await nextTick()
       const holdRadio = wrapper.findAll('input[type="radio"]').find(r => r.element.value === 'on_hold')
       holdRadio.element.checked = true
       await holdRadio.trigger('change')
@@ -293,6 +338,16 @@ describe('TransactionForm', () => {
       const emitted = wrapper.emitted('submit')
       expect(emitted).toBeTruthy()
       expect(emitted[0][0].amount).toBe(750)
+    })
+
+    it('does not send a status for a new transaction (server decides draft/completed)', async () => {
+      const wrapper = mountForm({ presetType: 'owner_deposit' })
+      await nextTick()
+      const amountInput = wrapper.findAll('.base-input').find(i => i.attributes('type') === 'number')
+      await amountInput.setValue('500')
+      await wrapper.find('form').trigger('submit')
+      await nextTick()
+      expect(wrapper.emitted('submit')[0][0]).not.toHaveProperty('status')
     })
   })
 })

@@ -5,7 +5,7 @@ import { usePermissions } from '~/composables/usePermissions'
 import { useBillPaymentHelpers } from '~/composables/useBillPaymentHelpers'
 import { PERMISSIONS } from '~/types/permissions'
 import type { CashVerificationRow } from '~/components/shared/CashVerificationTable.vue'
-import { CheckCircleIcon, ClipboardDocumentCheckIcon } from '@heroicons/vue/24/outline'
+import { CheckCircleIcon, ClipboardDocumentCheckIcon, ExclamationTriangleIcon } from '@heroicons/vue/24/outline'
 
 const props = defineProps<{
   date: string
@@ -31,8 +31,8 @@ const errorMessage = ref('')
 /** Step 2 editable: step1 done but step2 not yet submitted */
 const isStep2Active = computed(
   () =>
-    store.getCurrentWorkflowStatus === 'step1_in_progress' &&
-    !!store.currentSummary?.step1CompletedAt
+    store.getCurrentWorkflowStatus === 'step1_completed' &&
+    !store.currentSummary?.step2CompletedAt
 )
 /** Step 2 read-only: step2 has been submitted */
 const isStep2ReadOnly = computed(() => !!store.currentSummary?.step2CompletedAt)
@@ -41,8 +41,9 @@ const isStep2ReadOnly = computed(() => !!store.currentSummary?.step2CompletedAt)
 const dateTransactions = computed(() => store.getTransactionsByDate(props.date))
 
 // ─── Step 2 form state ────────────────────────────────────────────────────────
-const actualBillPaymentCash = ref<number>(0)
-const actualServiceFeeCash = ref<number>(0)
+// null = not counted yet (input shows placeholder)
+const actualBillPaymentCash = ref<number | null>(null)
+const actualServiceFeeCash = ref<number | null>(null)
 const verificationNotes = ref('')
 const isSubmittingStep2 = ref(false)
 
@@ -51,16 +52,20 @@ const expectedBillPaymentCash = computed(() => expectedCash.value.billPaymentCas
 const expectedServiceFeeCash = computed(() => expectedCash.value.serviceFeeCash)
 
 const diffBillPayment = computed(() =>
-  diffExpectedVsActual(expectedBillPaymentCash.value, actualBillPaymentCash.value)
+  diffExpectedVsActual(expectedBillPaymentCash.value, actualBillPaymentCash.value ?? 0)
 )
 const diffServiceFee = computed(() =>
-  diffExpectedVsActual(expectedServiceFeeCash.value, actualServiceFeeCash.value)
+  diffExpectedVsActual(expectedServiceFeeCash.value, actualServiceFeeCash.value ?? 0)
 )
 const hasAnyDiscrepancy = computed(
-  () => diffBillPayment.value.hasDiscrepancy || diffServiceFee.value.hasDiscrepancy
+  () =>
+    (actualBillPaymentCash.value !== null && diffBillPayment.value.hasDiscrepancy) ||
+    (actualServiceFeeCash.value !== null && diffServiceFee.value.hasDiscrepancy)
 )
 const isStep2FormValid = computed(
   () =>
+    actualBillPaymentCash.value !== null &&
+    actualServiceFeeCash.value !== null &&
     actualBillPaymentCash.value >= 0 &&
     actualServiceFeeCash.value >= 0 &&
     (!hasAnyDiscrepancy.value || verificationNotes.value.trim().length > 0)
@@ -93,7 +98,7 @@ const readOnlyCashVerificationRows = computed<CashVerificationRow[]>(() => [
   },
 ])
 
-function onUpdateManagerActual(rowIndex: number, value: number) {
+function onUpdateManagerActual(rowIndex: number, value: number | null) {
   if (rowIndex === 0) actualBillPaymentCash.value = value
   else if (rowIndex === 1) actualServiceFeeCash.value = value
 }
@@ -117,8 +122,8 @@ async function handleCompleteStep2() {
   errorMessage.value = ''
   try {
     await store.completeStep2(props.date, {
-      step2ActualBillPaymentCash: actualBillPaymentCash.value,
-      step2ActualServiceFeeCash: actualServiceFeeCash.value,
+      step2ActualBillPaymentCash: actualBillPaymentCash.value ?? 0,
+      step2ActualServiceFeeCash: actualServiceFeeCash.value ?? 0,
       step2VerificationNotes: verificationNotes.value || undefined,
       step2CompletedBy: props.currentUser.uid,
       step2CompletedByName: props.currentUser.displayName,
@@ -152,6 +157,20 @@ async function handleCompleteStep2() {
         <ClipboardDocumentCheckIcon class="h-5 w-5 text-blue-600" />
         <h2 class="text-base font-semibold text-gray-700">ขั้นตอนที่ 2 — ตรวจนับเงินสด</h2>
         <BaseBadge variant="warning" size="sm">⏳ รอตรวจนับ</BaseBadge>
+      </div>
+
+      <!-- Recount after a send-back: keep the reason in view while counting -->
+      <div
+        v-if="store.currentSummary?.correctionNotes"
+        class="mb-4 rounded-xl border border-red-300 bg-red-50 px-5 py-4"
+      >
+        <div class="flex items-start gap-3">
+          <ExclamationTriangleIcon class="mt-0.5 h-5 w-5 flex-shrink-0 text-red-600" />
+          <div>
+            <p class="font-semibold text-red-800">ตรวจนับใหม่ — {{ store.getCorrectionSource }} ส่งคืน</p>
+            <p class="mt-1 text-sm text-red-700 whitespace-pre-wrap">{{ store.currentSummary.correctionNotes }}</p>
+          </div>
+        </div>
       </div>
 
       <!-- Bank Account (read-only, not counted) -->
@@ -209,7 +228,7 @@ async function handleCompleteStep2() {
     <!-- ═══════════════════════════════════════════════════════════════════════
          STEP 2 — Read-only summary (step2 submitted)
     ════════════════════════════════════════════════════════════════════════════ -->
-    <section v-else-if="isStep2ReadOnly" class="mt-2">
+    <section v-else-if="isStep2ReadOnly" class="mt-2 mb-4">
       <div class="mb-3 flex items-center gap-2">
         <CheckCircleIcon class="h-5 w-5 text-green-600" />
         <h2 class="text-base font-semibold text-gray-700">ขั้นตอนที่ 2 — ผลการตรวจนับเงินสด</h2>

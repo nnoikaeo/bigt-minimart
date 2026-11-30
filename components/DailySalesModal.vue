@@ -44,6 +44,8 @@ const PROBLEM_TYPES = [
 ] as const
 
 // Helper functions
+const parseAmount = (event: Event): number => Number((event.target as HTMLInputElement).value) || 0
+
 const formatCurrency = (amount: number): string => {
   return new Intl.NumberFormat('th-TH', {
     style: 'currency',
@@ -400,12 +402,7 @@ const handleClose = () => {
               <label class="block text-sm font-medium text-gray-700 mb-1">
                 วันที่ <span class="text-red-500">*</span>
               </label>
-              <input
-                v-model="formData.date"
-                type="date"
-                :disabled="isFormDisabled"
-                class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100 disabled:bg-gray-100 disabled:cursor-not-allowed disabled:text-gray-500"
-              />
+              <DateInput v-model="formData.date" :disabled="isFormDisabled" />
               <p v-if="validationErrors.date" class="text-red-500 text-sm mt-1">
                 {{ validationErrors.date }}
               </p>
@@ -455,7 +452,9 @@ const handleClose = () => {
                 <div class="flex items-center gap-2">
                   <span class="text-gray-600">฿</span>
                   <input
-                    v-model.number="formData.expectedCash"
+                    :value="formData.expectedCash || ''"
+                    placeholder="0"
+                    @input="formData.expectedCash = parseAmount($event)"
                     type="number"
                     min="0"
                     step="0.01"
@@ -473,7 +472,9 @@ const handleClose = () => {
                 <div class="flex items-center gap-2">
                   <span class="text-gray-600">฿</span>
                   <input
-                    v-model.number="formData.expectedQR"
+                    :value="formData.expectedQR || ''"
+                    placeholder="0"
+                    @input="formData.expectedQR = parseAmount($event)"
                     type="number"
                     min="0"
                     step="0.01"
@@ -491,7 +492,9 @@ const handleClose = () => {
                 <div class="flex items-center gap-2">
                   <span class="text-gray-600">฿</span>
                   <input
-                    v-model.number="formData.expectedBank"
+                    :value="formData.expectedBank || ''"
+                    placeholder="0"
+                    @input="formData.expectedBank = parseAmount($event)"
                     type="number"
                     min="0"
                     step="0.01"
@@ -509,7 +512,9 @@ const handleClose = () => {
                 <div class="flex items-center gap-2">
                   <span class="text-gray-600">฿</span>
                   <input
-                    v-model.number="formData.expectedGovernment"
+                    :value="formData.expectedGovernment || ''"
+                    placeholder="0"
+                    @input="formData.expectedGovernment = parseAmount($event)"
                     type="number"
                     min="0"
                     step="0.01"
@@ -555,7 +560,9 @@ const handleClose = () => {
                 <div class="flex items-center gap-2">
                   <span class="text-gray-600">฿</span>
                   <input
-                    v-model.number="formData.posData.cash"
+                    :value="formData.posData.cash || ''"
+                    placeholder="0"
+                    @input="formData.posData.cash = parseAmount($event)"
                     type="number"
                     min="0"
                     step="0.01"
@@ -573,7 +580,9 @@ const handleClose = () => {
                 <div class="flex items-center gap-2">
                   <span class="text-gray-600">฿</span>
                   <input
-                    v-model.number="formData.posData.qr"
+                    :value="formData.posData.qr || ''"
+                    placeholder="0"
+                    @input="formData.posData.qr = parseAmount($event)"
                     type="number"
                     min="0"
                     step="0.01"
@@ -591,7 +600,9 @@ const handleClose = () => {
                 <div class="flex items-center gap-2">
                   <span class="text-gray-600">฿</span>
                   <input
-                    v-model.number="formData.posData.bank"
+                    :value="formData.posData.bank || ''"
+                    placeholder="0"
+                    @input="formData.posData.bank = parseAmount($event)"
                     type="number"
                     min="0"
                     step="0.01"
@@ -609,7 +620,9 @@ const handleClose = () => {
                 <div class="flex items-center gap-2">
                   <span class="text-gray-600">฿</span>
                   <input
-                    v-model.number="formData.posData.government"
+                    :value="formData.posData.government || ''"
+                    placeholder="0"
+                    @input="formData.posData.government = parseAmount($event)"
                     type="number"
                     min="0"
                     step="0.01"
@@ -748,7 +761,9 @@ const handleClose = () => {
                 <div class="flex items-center gap-2">
                   <span class="text-gray-600">฿</span>
                   <input
-                    v-model.number="formData.cashReconciliation.expectedAmount"
+                    :value="formData.cashReconciliation.expectedAmount || ''"
+                    placeholder="0"
+                    @input="formData.cashReconciliation.expectedAmount = parseAmount($event)"
                     type="number"
                     min="0"
                     step="0.01"

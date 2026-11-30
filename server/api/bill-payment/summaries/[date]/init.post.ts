@@ -1,10 +1,13 @@
 import { billPaymentJsonRepository } from '~/server/repositories/bill-payment-json.repository'
+import { requireServerRole } from '~/server/utils/serverAuth'
+import { FINANCE_ROLES } from '~/server/utils/financeGuards'
 
 /**
  * POST /api/bill-payment/summaries/[date]/init
  * Idempotent: creates summary if not exists
  */
 export default defineEventHandler(async (event) => {
+  await requireServerRole(event, FINANCE_ROLES.manager)
   try {
     await billPaymentJsonRepository.init()
 

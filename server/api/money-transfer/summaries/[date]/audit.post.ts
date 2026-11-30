@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import { requireServerRole } from '~/server/utils/serverAuth'
+import { FINANCE_ROLES, assertDayStatus } from '~/server/utils/financeGuards'
 import { moneyTransferJsonRepository } from '~/server/repositories/money-transfer-json.repository'
 
 /**
@@ -30,6 +32,8 @@ const auditSchema = z.object({
   transactionsWithIssues: z.number().nonnegative('Issues count cannot be negative'),
   bankStatementVerified: z.boolean(),
   bankStatementAmount: z.number().nonnegative().optional(),
+  /** Bank Statement equals the expected closing balance (client compares, same as BP) */
+  bankBalanceMatches: z.boolean().optional(),
   auditorCash: z.object({
     transferWithdrawal: z.number().nonnegative(),
     serviceFee: z.number().nonnegative(),
@@ -41,11 +45,10 @@ const auditSchema = z.object({
   auditNotes: z.string().optional().default(''),
   issuesFound: z.string().optional(),
   txnIssueStatus: z.record(z.string(), z.literal(true)).optional(),
-  completedBy: z.string().optional(),
-  completedByName: z.string().optional(),
 })
 
 export default defineEventHandler(async (event) => {
+  const authUser = await requireServerRole(event, FINANCE_ROLES.auditor)
   try {
     // Initialize repository
     await moneyTransferJsonRepository.init()
@@ -78,6 +81,8 @@ export default defineEventHandler(async (event) => {
       })
     }
 
+    assertDayStatus('audit', summary.workflowStatus)
+
     if (summary.step1?.status !== 'completed') {
       throw createError({
         statusCode: 400,
@@ -101,7 +106,6 @@ export default defineEventHandler(async (event) => {
     )
 
     const isRejected = validated.auditResult === 'rejected'
-    const isResubmission = summary.workflowStatus === 'needs_correction'
 
     // Determine workflow status: explicit outcome takes priority
     let newWorkflowStatus: 'audited' | 'audited_with_issues' | 'needs_correction'
@@ -111,6 +115,20 @@ export default defineEventHandler(async (event) => {
       newWorkflowStatus = isRejected ? 'needs_correction' : 'audited'
     }
 
+    // Send back to Manager (same as BP): keep Step 1, clear Step 2 + audit
+    if (newWorkflowStatus === 'needs_correction') {
+      const correctedSummary = await moneyTransferJsonRepository.requestCorrection(date, {
+        notes: validated.issuesFound || validated.auditNotes || '',
+        requestedBy: authUser.uid,
+      })
+      setResponseStatus(event, 200)
+      return {
+        success: true,
+        data: correctedSummary,
+        message: 'Sent back to Manager for correction.',
+      }
+    }
+
     const now = new Date().toISOString()
 
     // Build update payload
@@ -118,13 +136,13 @@ export default defineEventHandler(async (event) => {
       auditorVerification: {
         status: 'completed',
         completedAt: now,
-        completedBy: validated.completedBy || 'auditor',
-        completedByName: validated.completedByName || 'Auditor',
+        completedBy: authUser.uid,
+        completedByName: authUser.name ?? 'Auditor',
         transactionsVerified: validated.transactionsVerified,
         transactionsWithIssues: validated.transactionsWithIssues,
         bankStatementVerified: validated.bankStatementVerified,
         bankStatementAmount: validated.bankStatementAmount,
-        bankBalanceMatches: true, // TODO: Verify against bank statement
+        bankBalanceMatches: validated.bankBalanceMatches ?? false,
         auditorCash: validated.auditorCash,
         auditNotes: validated.auditNotes,
         issuesFound: validated.issuesFound ? [validated.issuesFound] : undefined,
@@ -132,18 +150,6 @@ export default defineEventHandler(async (event) => {
         txnIssueStatus: validated.txnIssueStatus,
       },
       workflowStatus: newWorkflowStatus,
-    }
-
-    // Track correction request metadata
-    if (newWorkflowStatus === 'needs_correction') {
-      updatePayload.correctionNotes = validated.auditNotes || validated.issuesFound || ''
-      updatePayload.correctionRequestedAt = now
-      updatePayload.correctionRequestedBy = validated.completedBy || 'auditor'
-    }
-
-    // Clear previous owner approval when auditor re-submits after correction
-    if (isResubmission) {
-      updatePayload.ownerApproval = null
     }
 
     // Update summary with auditor verification data

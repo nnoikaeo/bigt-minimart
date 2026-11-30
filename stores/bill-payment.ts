@@ -8,24 +8,14 @@
  */
 
 import { defineStore } from 'pinia'
+import { todayISO } from '~/utils/date'
+import { getApiFetch } from '~/utils/api-fetch'
 import type {
   BillPaymentTransaction,
   BillPaymentDailySummary,
   BillPaymentBalance,
   BillPaymentFavorite,
 } from '~/types/bill-payment'
-
-/**
- * Returns $apiFetch (with Authorization header) when running in browser,
- * falls back to $fetch for any SSR context (bill-payment APIs are client-only).
- */
-function getApiFetch(): typeof $fetch {
-  if (process.client) {
-    const { $apiFetch } = useNuxtApp()
-    if ($apiFetch) return $apiFetch as typeof $fetch
-  }
-  return $fetch
-}
 
 /**
  * Bill Payment Service Store
@@ -144,6 +134,13 @@ export const useBillPaymentStore = defineStore('billPayment', {
     },
 
     /**
+     * Who sent the day back: Owner decides on an audited day, Auditor on a Step 2 one
+     */
+    getCorrectionSource: (state: any) => {
+      return state.currentSummary?.needsCorrectionFrom?.startsWith('audited') ? 'Owner' : 'Auditor'
+    },
+
+    /**
      * Current workflow status (defaults to step1_in_progress if no summary yet)
      */
     getCurrentWorkflowStatus: (state: any) => {
@@ -193,7 +190,7 @@ export const useBillPaymentStore = defineStore('billPayment', {
       this.error = null
 
       try {
-        const today = new Date().toISOString().split('T')[0]
+        const today = todayISO()
         await Promise.all([
           this.fetchTransactionsByDate(today),
           this.fetchCurrentBalanceAction(),

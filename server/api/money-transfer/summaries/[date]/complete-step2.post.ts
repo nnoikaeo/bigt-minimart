@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import { requireServerRole } from '~/server/utils/serverAuth'
+import { FINANCE_ROLES, assertDayStatus } from '~/server/utils/financeGuards'
 import { moneyTransferJsonRepository } from '~/server/repositories/money-transfer-json.repository'
 
 /**
@@ -32,6 +34,7 @@ const step2Schema = z.object({
 })
 
 export default defineEventHandler(async (event) => {
+  const authUser = await requireServerRole(event, FINANCE_ROLES.manager)
   try {
     // Initialize repository
     await moneyTransferJsonRepository.init()
@@ -63,6 +66,8 @@ export default defineEventHandler(async (event) => {
         message: `No summary found for ${date}. Please complete Step 1 first.`,
       })
     }
+
+    assertDayStatus('step2', summary.workflowStatus)
 
     if (summary.step1?.status !== 'completed') {
       throw createError({
@@ -115,8 +120,8 @@ export default defineEventHandler(async (event) => {
       step2: {
         status: 'completed',
         completedAt: new Date().toISOString(),
-        completedBy: 'manager', // TODO: Get from auth context
-        completedByName: 'Manager', // TODO: Get from auth context
+        completedBy: authUser.uid,
+        completedByName: authUser.name ?? 'Manager',
         expectedCash,
         actualCash: actualCashWithTotal,
         differences,

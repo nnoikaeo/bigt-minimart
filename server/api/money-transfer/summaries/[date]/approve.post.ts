@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import { requireServerRole } from '~/server/utils/serverAuth'
+import { FINANCE_ROLES, assertDayStatus } from '~/server/utils/financeGuards'
 import { moneyTransferJsonRepository } from '~/server/repositories/money-transfer-json.repository'
 
 /**
@@ -26,6 +28,7 @@ const approvalSchema = z.object({
 })
 
 export default defineEventHandler(async (event) => {
+  const authUser = await requireServerRole(event, FINANCE_ROLES.owner)
   try {
     // Initialize repository
     await moneyTransferJsonRepository.init()
@@ -69,6 +72,8 @@ export default defineEventHandler(async (event) => {
       })
     }
 
+    assertDayStatus('approve', summary.workflowStatus)
+
     if (summary.step1?.status !== 'completed') {
       throw createError({
         statusCode: 400,
@@ -104,6 +109,26 @@ export default defineEventHandler(async (event) => {
       `[POST /api/money-transfer/summaries/[date]/approve] Owner decision: ${validated.decision}`
     )
 
+    // Send back to Manager (same as BP): keep Step 1, clear Step 2 + audit + decision
+    if (workflowStatus === 'needs_correction') {
+      const correctedSummary = await moneyTransferJsonRepository.requestCorrection(date, {
+        notes: validated.ownerNotes || '',
+        requestedBy: authUser.uid,
+      })
+      setResponseStatus(event, 200)
+      return {
+        success: true,
+        data: correctedSummary,
+        message: 'Sent back to Manager for correction.',
+        approval: {
+          decision: validated.decision,
+          decisionLabel: '🔄 Correction Requested',
+          ownerNotes: validated.ownerNotes,
+          completedAt: new Date().toISOString(),
+        },
+      }
+    }
+
     const now = new Date().toISOString()
 
     const updatePayload: Record<string, any> = {
@@ -115,19 +140,12 @@ export default defineEventHandler(async (event) => {
               ? 'approved_with_notes'
               : 'correction_requested',
         completedAt: now,
-        completedBy: 'owner', // TODO: Get from auth context
-        completedByName: 'Owner', // TODO: Get from auth context
+        completedBy: authUser.uid,
+        completedByName: authUser.name ?? 'Owner',
         decision: validated.decision,
         ownerNotes: validated.ownerNotes,
       },
       workflowStatus,
-    }
-
-    // Track correction request metadata
-    if (workflowStatus === 'needs_correction') {
-      updatePayload.correctionNotes = validated.ownerNotes || ''
-      updatePayload.correctionRequestedAt = now
-      updatePayload.correctionRequestedBy = 'owner'
     }
 
     // Update summary with owner approval data

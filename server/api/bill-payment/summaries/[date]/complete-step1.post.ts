@@ -1,14 +1,14 @@
 import { billPaymentJsonRepository } from '~/server/repositories/bill-payment-json.repository'
-import { requireServerAuth } from '~/server/utils/serverAuth'
+import { requireServerRole } from '~/server/utils/serverAuth'
+import { FINANCE_ROLES, assertDayStatus } from '~/server/utils/financeGuards'
 
 /**
  * POST /api/bill-payment/summaries/[date]/complete-step1
  * WF 3.1: Manager finishes recording transactions
  */
 export default defineEventHandler(async (event) => {
+  const authUser = await requireServerRole(event, FINANCE_ROLES.manager)
   try {
-    const authUser = await requireServerAuth(event)
-
     await billPaymentJsonRepository.init()
 
     const date = event.context.params?.date
@@ -27,6 +27,7 @@ export default defineEventHandler(async (event) => {
     const failedTxns = txns.filter(t => t.status === 'cancelled')
 
     let summary = await billPaymentJsonRepository.getDailySummary(date)
+    assertDayStatus('step1', summary?.workflowStatus)
     if (!summary) summary = await billPaymentJsonRepository.createDailySummary(date)
 
     const now = new Date().toISOString()

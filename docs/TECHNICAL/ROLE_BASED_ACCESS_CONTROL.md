@@ -17,7 +17,7 @@ The design below was written before implementation. What was actually built:
 | `/admin/roles.vue` admin UI | `/admin/access-control` (full UI); `/admin/roles` is a placeholder page |
 | `middleware/role-based-access.ts` | `middleware/auth.ts` (authentication + loads access-control data); sidebar filtered via `GET /api/sidebar/menu` |
 | Page-level permissions only | Plus action-level permissions: `PERMISSIONS.*` in `types/permissions.ts`, `usePermissions().can()`, `<ActionButton :permission>`, `v-can` directive |
-| — | Server-side identity for Bill Payment mutations: `requireServerAuth(event)` (Firebase ID token) |
+| — | Server-side checks for Money Transfer + Bill Payment writes: `requireServerRole(event, roles)` (Firebase ID token + roles from `users.json`, 401 / 403) and `assertDayStatus` (day status, 409) — see [API_ENDPOINTS.md](./API_ENDPOINTS.md) (BUG-037) |
 
 Roles (`types/permissions.ts`): `owner`, `manager`, `assistant_manager`, `cashier`, `auditor`.
 
