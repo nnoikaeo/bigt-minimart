@@ -1,6 +1,6 @@
 # Production Launch Plan — API server + Firestore
 
-**Status**: 📋 Draft. D1–D3 decided (Owner, Nov 30, 2026); D4–D6 open.
+**Status**: 📋 Approved — D1–D6 decided (Owner, Nov 30, 2026). Next: PR 1.
 **Created**: Nov 30, 2026, after release #181
 **Related**: [DEPLOYMENT.md](./DEPLOYMENT.md) · [CI_CD.md](./CI_CD.md) · [FIREBASE.md](../TECHNICAL/FIREBASE.md) · [server/repositories/README.md](../../server/repositories/README.md)
 
@@ -47,16 +47,16 @@ Two more problems become real once the server runs on the internet:
   - MT, BP and daily sales: mostly manual-test data.
   - Real configuration: `users.json` (5 staff + roles), roles, permissions, role-permissions, sidebar menu and the two fee configs.
 
-## 3. Decisions needed (Owner)
+## 3. Owner decisions (Nov 30, 2026)
 
-| # | Question | Recommendation |
+| # | Question | Decision |
 |---|----------|----------------|
 | D1 ✅ | Where does the server run? | **Cloud Functions (2nd gen), Nitro preset `firebase`, function `nuxtServer`.** This keeps the current `firebase.json` rewrite and Hosting setup. Firebase App Hosting is the alternative, but it changes the whole deploy path. |
 | D2 ✅ | Billing | Functions need the **Blaze** (pay-as-you-go) plan. Usage for 5 staff should stay inside the free tier. Set a budget alert, e.g. 100 ฿ per month. |
 | D3 ✅ | Region | Function in `asia-southeast1`, the same region as the existing Firestore. Firestore's region cannot be changed. |
-| D4 | Staging | **Separate Firebase project `bigt-minimart-staging`.** Hosting preview channels rewrite to the *live* function, so today's "staging" channel would read and write production data. |
-| D5 | Starting data on production | **Start clean.** Import only the configuration (users + roles, permissions, sidebar, fee configs). MT / BP / sales test data goes to staging only. Real days start on the go-live date with an opening balance. |
-| D6 | GET routes | **Require login (and role where it matters) on every finance GET before go-live.** |
+| D4 ✅ | Staging | **No staging project for now.** Test locally on the Firebase Emulator Suite (built function + Firestore). For the first launch, production itself is the test environment, since nobody uses it yet. After go-live, every release goes straight to real data, so reconsider a separate `bigt-minimart-staging` project once releases become frequent. The project ID comes from config, so adding staging later is cheap. The current Hosting `staging` channel must stop deploying: once a function exists, preview channels rewrite to the *live* function and would write production data. |
+| D5 ✅ | Starting data on production | **Start clean.** Import only the configuration (users + roles, permissions, sidebar, fee configs). MT / BP / sales test data is used for the pre-launch test on production, then deleted. Real days start on the go-live date with an opening balance. |
+| D6 ✅ | GET routes | **Require login (and role where it matters) on every finance GET before go-live.** |
 
 ## 4. Plan (one PR each, in order; JSON stays the default until PR 6)
 
@@ -105,10 +105,10 @@ Two more problems become real once the server runs on the internet:
   - imports the configuration files, plus test data when `--with-test-data` is given
   - is idempotent
 
-### PR 6 — CI deploys Functions + Hosting to both projects
-- Replace `action-hosting-deploy` with `npx firebase-tools deploy --only functions,hosting,firestore:rules --project <id>`:
-  - `develop` deploys to `bigt-minimart-staging`
-  - `main` deploys to `bigt-minimart`
+### PR 6 — CI deploys Functions + Hosting (production only)
+- `main`: replace `action-hosting-deploy` with `npx firebase-tools deploy --only functions,hosting,firestore:rules --project bigt-minimart`.
+- `develop`: **stop deploying** (D4). Run build + typecheck only, and delete the Hosting `staging` channel. Rename the workflow so nobody expects a staging URL.
+- Add an `npm run emulators` script (build, then `firebase emulators:start --only functions,hosting,firestore` with `DATA_BACKEND=firestore`) and document it in DEPLOYMENT.md.
 - Service account IAM roles for deploying Functions:
   - Cloud Functions Admin
   - Service Account User
@@ -122,12 +122,13 @@ Two more problems become real once the server runs on the internet:
 - Smoke check after deploy: `GET /login` returns 200, and `POST /api/money-transfer/transactions` without a token returns 401.
 
 ### Go-live (no code)
-1. Owner:
-   - upgrades `bigt-minimart` to Blaze and sets a budget alert
-   - creates `bigt-minimart-staging` with Auth (same 5 accounts), Firestore (`asia-southeast1`) and Blaze
-2. Seed staging with test data. Run a full manual test on staging: MT + BP full cycle by role, send-back, 403 / 409, a reload in another browser to prove the data persisted.
-3. Release `develop` → `main`. Seed production with configuration only.
-4. Smoke test on production with the Owner account. Pick the go-live date; Manager sets the opening balances.
+1. Before the release: full manual test on the **emulator** (MT + BP full cycle by role, send-back, 403 / 409, restart the emulator with `--import` / `--export-on-exit` to prove the data persisted).
+2. Owner upgrades `bigt-minimart` to Blaze, sets a budget alert, and turns on Firestore point-in-time recovery (7-day restore).
+3. Release `develop` → `main`. CI deploys Functions + Hosting.
+4. **Pre-launch test on production** (nobody uses it yet): seed configuration + test data, run the same full manual test with the real accounts, check from two browsers that the data persisted.
+5. Delete the test data. Seed configuration only (D5).
+6. Pick the go-live date; Manager sets the opening balances.
+7. After go-live: release outside shop hours. Rollback = Hosting release history + redeploy the previous function.
 5. Update STATUS, FIREBASE.md, DEPLOYMENT.md and CI_CD.md. Archive this plan.
 
 ## 5. Before PR 1 (one-time checks)
@@ -142,7 +143,7 @@ Still to do:
 - Confirm in Firebase Console:
   - the billing plan
   - that Firestore is empty
-- Install Java (JDK 11+) for the Firestore emulator.
+- ✅ Java for the Firestore emulator: OpenJDK 17 is installed.
 
 ## 6. Out of scope
 - Moving Firestore to `asia-southeast3` (Bangkok). It would need a new project or database, and Singapore's latency is fine.
