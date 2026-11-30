@@ -1,10 +1,10 @@
 # Project Status Dashboard
 
-**Last Updated**: Nov 21, 2026
+**Last Updated**: Nov 30, 2026
 **Updated By**: Claude Code
 **Current Branch**: develop (latest merge: PR #176; main: docs synced via PR #150, code at release #148)
 **Current Phase**: Testing — Service Harmonization (Manual Test → Bug Fix → E2E)
-**Next Up**: manual test of BUG-052 (PR #176); BUG-037 PR 2 — `requireServerRole` + server-side day-status checks (MT + BP; decisions in the TESTING_PLAN BUG-037 row) before release; SHARED-1~2 manual test; then history summary columns (MT + BP, see "Planned" below); then PR 2 — borrow/repay sales cash (spec: `docs/REQUIREMENTS/DRAFT_QUEUE_AND_CASH_LOAN.md`)
+**Next Up**: BUG-037 PR 2 — `requireServerRole` + server-side day-status checks (MT + BP; decisions in the TESTING_PLAN BUG-037 row; also fix BUG-058) before release; SHARED-1~2 manual test; then history summary columns (MT + BP, see "Planned" below); then PR 2 — borrow/repay sales cash (spec: `docs/REQUIREMENTS/DRAFT_QUEUE_AND_CASH_LOAN.md`)
 
 ---
 
@@ -256,7 +256,7 @@ Timeline Status: Money Transfer feature fully shipped ✓
    ├─ BUG-056 status route: on_hold → completed sets a new completedAt
    └─ BUG-057 status-change form warns when holding makes bank / transfer cash negative (still saves)
 
-🔧 Server auth on all MT write routes — BUG-037 PR 1 + BUG-052 (PR #176, merged Nov 21 — manual test pending)
+🔧 Server auth on all MT write routes — BUG-037 PR 1 + BUG-052 (PR #176, merged Nov 21 — ✅ manual test passed Nov 30: MT 12/03/2569 full cycle, each step a different account; found BUG-058 (Low): BP POST /transactions without token → 500 not 401)
    ├─ requireServerAuth on all 14 MT write routes + BP opening / init / favorites (guard test: every MT/BP write route)
    ├─ BUG-052 who recorded / set opening / Step 1 / Step 2 / audited / approved / sent back comes from the token, not the body
    ├─ MT store uses getApiFetch() (utils/api-fetch.ts, shared with BP)
@@ -376,7 +376,7 @@ Components (50 total):
 | Production build (`nuxt build`) | Success | ✅ |
 | Money Transfer workflow | 9/9 statuses (unified) | ✅ |
 | Bill Payment workflow | Phase 1-6 Complete (27 Tasks) | ✅ |
-| Service Harmonization Testing | 8/17 tasks done (MT-1~4, BP-1~4); open bugs BUG-037 (PR 2: role + day-status), BUG-052 (fixed, test pending) | 🔄 |
+| Service Harmonization Testing | 8/17 tasks done (MT-1~4, BP-1~4); open bugs BUG-037 (PR 2: role + day-status), BUG-058 (Low, BP create-transaction 500 instead of 401); BUG-052 ✅ closed Nov 30 | 🔄 |
 | Design System components | 15 ui + 4 layout + 8 shared | ✅ |
 | Mobile responsive | Yes | ✅ |
 | CI (PR Check / Staging / Production) | PR Check + Staging passing (Nov 21, 2026, PR #176); Production last ran Oct 16, 2026 | ✅ |
