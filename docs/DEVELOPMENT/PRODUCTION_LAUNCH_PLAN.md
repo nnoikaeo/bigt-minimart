@@ -1,0 +1,150 @@
+# Production Launch Plan — API server + Firestore
+
+**Status**: 📋 Approved — D1–D6 decided (Owner, Nov 30, 2026). Next: PR 1.
+**Created**: Nov 30, 2026, after release #181
+**Related**: [DEPLOYMENT.md](./DEPLOYMENT.md) · [CI_CD.md](./CI_CD.md) · [FIREBASE.md](../TECHNICAL/FIREBASE.md) · [server/repositories/README.md](../../server/repositories/README.md)
+
+---
+
+## 1. Problem (checked Nov 30, 2026)
+
+Production (`bigt-minimart.web.app`) only serves the prerendered `/`.
+
+- `/login`, every finance page and every `/api/*` route return Google's 404.
+- Two reasons stop the app from working there:
+
+| # | Cause | Where |
+|---|-------|-------|
+| 1 | **No server is deployed.** `firebase.json` rewrites every path to the Cloud Function `nuxtServer`, but CI uses `FirebaseExtended/action-hosting-deploy`, which deploys Hosting only. The build also uses Nitro preset `node-server`, whose output is not a Cloud Function. | `.github/workflows/deploy-*.yml`, `nuxt.config.ts` (`nitro.preset`) |
+| 2 | **Data cannot persist on a server.** Every repository reads and writes `public/data/*.json` with `fs`. A Cloud Function's disk is read-only apart from a temporary `/tmp`, which is lost when the instance stops, and several instances do not share it. | `server/repositories/*-json.repository.ts`, `server/api/settings/*`, `server/api/admin/*` |
+
+Two more problems become real once the server runs on the internet:
+
+| # | Risk | Where |
+|---|------|-------|
+| 3 | **Auth fails open.** If Firebase Admin cannot load, `requireServerAuth` falls back to the dev bypass: no token check and no role check. `firebase-admin.ts` only reads `firebase-service-account.json` from the project root, and that file is not deployed. | `server/utils/firebase-admin.ts`, `server/utils/serverAuth.ts` |
+| 4 | **GET routes need no login.** Anyone with the URL could read daily finance data. | all `*.get.ts` under `server/api/` |
+
+## 2. What exists today
+
+- **Firebase project `bigt-minimart`**
+  - Firestore is enabled in `asia-southeast1`. That region is Singapore; Bangkok is `asia-southeast3`.
+  - Firestore is unused, and `firestore.rules` is a generic owner-only rule.
+- **Firestore repositories**
+  - `money-transfer-firestore.repository.ts` and `sales-firestore.repository.ts` exist but are not wired in.
+  - They use the client SDK (`firebase/firestore`), not `firebase-admin`.
+  - The MT one is behind the JSON repo: no `requestCorrection`, and nothing for the draft-queue, audit or approval changes since PR #153.
+  - Bill Payment and Access Control have no Firestore repository.
+- **API routes** import JSON repository singletons directly:
+  - Bill Payment: 22 imports
+  - Money Transfer: 21 imports
+  - Access Control: 11 imports
+  - Daily Sales: 5 imports
+- **Routes that touch files directly**
+  - `settings/*-fees.*` and `admin/*` use `fs` themselves.
+  - `users/*` and `sidebar` use mock data in `server/utils/user-service.ts`.
+- **Data in `public/data`**
+  - MT, BP and daily sales: mostly manual-test data.
+  - Real configuration: `users.json` (5 staff + roles), roles, permissions, role-permissions, sidebar menu and the two fee configs.
+
+## 3. Owner decisions (Nov 30, 2026)
+
+| # | Question | Decision |
+|---|----------|----------------|
+| D1 ✅ | Where does the server run? | **Cloud Functions (2nd gen), Nitro preset `firebase`, function `nuxtServer`.** This keeps the current `firebase.json` rewrite and Hosting setup. Firebase App Hosting is the alternative, but it changes the whole deploy path. |
+| D2 ✅ | Billing | Functions need the **Blaze** (pay-as-you-go) plan. Usage for 5 staff should stay inside the free tier. Set a budget alert, e.g. 100 ฿ per month. |
+| D3 ✅ | Region | Function in `asia-southeast1`, the same region as the existing Firestore. Firestore's region cannot be changed. |
+| D4 ✅ | Staging | **No staging project for now.** Test locally on the Firebase Emulator Suite (built function + Firestore). For the first launch, production itself is the test environment, since nobody uses it yet. After go-live, every release goes straight to real data, so reconsider a separate `bigt-minimart-staging` project once releases become frequent. The project ID comes from config, so adding staging later is cheap. The current Hosting `staging` channel must stop deploying: once a function exists, preview channels rewrite to the *live* function and would write production data. |
+| D5 ✅ | Starting data on production | **Start clean.** Import only the configuration (users + roles, permissions, sidebar, fee configs). MT / BP / sales test data is used for the pre-launch test on production, then deleted. Real days start on the go-live date with an opening balance. |
+| D6 ✅ | GET routes | **Require login (and role where it matters) on every finance GET before go-live.** |
+
+## 4. Plan (one PR each, in order; JSON stays the default until PR 6)
+
+### PR 1 — Repository factory + Access Control on Firestore
+- Add `server/utils/repositories.ts`. It picks JSON or Firestore by `DATA_BACKEND`: `json` by default, `firestore` on deployed environments.
+- Routes call `getMoneyTransferRepository()` and the other getters instead of importing singletons. This is a mechanical change with no behaviour change.
+- Firestore repos use **`firebase-admin`** (`adminDb`). The server is trusted, and security rules do not apply to the Admin SDK.
+- Access Control on Firestore covers:
+  - `users`, `roles`, `permissions`, `rolePermissions`, `sidebarMenu`
+  - `settings/moneyTransferFees` and `settings/billPaymentFees`; the `settings/*` routes move behind a repository
+- `serverAuth` reads users through the factory.
+- **Tests:**
+  - shared contract tests run against both JSON and Firestore
+  - Firestore runs on the emulator (`firebase emulators:exec`), which needs Java
+  - the existing 535 tests still pass
+
+### PR 2 — Money Transfer on Firestore
+- Rewrite `money-transfer-firestore.repository.ts` on `firebase-admin` to match today's JSON repository.
+  - It covers the draft queue, Step 1 / 2, audit, approval and `requestCorrection` (`FieldValue.delete()` for the cleared fields).
+  - Add the missing methods to `IMoneyTransferRepository`.
+- Collections: `mtTransactions`, `mtSummaries/{date}`, `mtBalances/{date}`, `mtFavorites`.
+- Wrap the summary and balance updates that read then write in Firestore **transactions**. The JSON repo is safe today only because one process handles all requests.
+
+### PR 3 — Bill Payment on Firestore
+- Add `IBillPaymentRepository` from the JSON class and implement it on Firestore, with the same collection shape and transaction rules as MT.
+
+### PR 4 — Daily Sales + users/sidebar on Firestore; clean up
+- Move `sales-firestore.repository.ts` to `firebase-admin`.
+- Back `users/*` and `sidebar` with Access Control instead of mock data.
+- Remove `admin/test-endpoint`.
+- Make `admin/seed-firestore` a script, not a route (PR 5).
+
+### PR 5 — Server runtime + security
+- `nuxt.config.ts`:
+  - `nitro.preset = 'firebase'`
+  - `firebase: { gen: 2, nodeVersion: '20', serverFunctionName: 'nuxtServer', httpsOptions: { region: 'asia-southeast1' } }`
+  - These option names match the installed Nitro 2.12.9 (`presets/firebase/types.d.ts`).
+- `firebase-admin.ts`:
+  - on Google Cloud, call `initializeApp()` with default credentials
+  - keep the JSON key file for local dev only
+- **Fail closed.** When `NODE_ENV === 'production'` (or `DATA_BACKEND === 'firestore'`), auth must never use the dev bypass. A missing Admin SDK gives 503.
+- Require login on finance GET routes (D6). Extend the guard test to `*.get.ts`.
+- `firestore.rules`: deny all client access, because only the server reads and writes. `storage.rules` likewise if added.
+- Seed script `scripts/seed-firestore.ts`:
+  - uses the Admin SDK and `--project`
+  - imports the configuration files, plus test data when `--with-test-data` is given
+  - is idempotent
+
+### PR 6 — CI deploys Functions + Hosting (production only)
+- `main`: replace `action-hosting-deploy` with `npx firebase-tools deploy --only functions,hosting,firestore:rules --project bigt-minimart`.
+- `develop`: **stop deploying** (D4). Run build + typecheck only, and delete the Hosting `staging` channel. Rename the workflow so nobody expects a staging URL.
+- Add an `npm run emulators` script (build, then `firebase emulators:start --only functions,hosting,firestore` with `DATA_BACKEND=firestore`) and document it in DEPLOYMENT.md.
+- Service account IAM roles for deploying Functions:
+  - Cloud Functions Admin
+  - Service Account User
+  - Cloud Build Editor
+  - Artifact Registry Administrator
+  - Firebase Hosting Admin
+  - Firebase Rules Admin
+  - Service Usage Consumer (already granted)
+- Pin the `firebase-tools` version. `@latest` broke Staging on Oct 31.
+- Set `DATA_BACKEND=firestore` for the deployed function.
+- Smoke check after deploy: `GET /login` returns 200, and `POST /api/money-transfer/transactions` without a token returns 401.
+
+### Go-live (no code)
+1. Before the release: full manual test on the **emulator** (MT + BP full cycle by role, send-back, 403 / 409, restart the emulator with `--import` / `--export-on-exit` to prove the data persisted).
+2. Owner upgrades `bigt-minimart` to Blaze, sets a budget alert, and turns on Firestore point-in-time recovery (7-day restore).
+3. Release `develop` → `main`. CI deploys Functions + Hosting.
+4. **Pre-launch test on production** (nobody uses it yet): seed configuration + test data, run the same full manual test with the real accounts, check from two browsers that the data persisted.
+5. Delete the test data. Seed configuration only (D5).
+6. Pick the go-live date; Manager sets the opening balances.
+7. After go-live: release outside shop hours. Rollback = Hosting release history + redeploy the previous function.
+5. Update STATUS, FIREBASE.md, DEPLOYMENT.md and CI_CD.md. Archive this plan.
+
+## 5. Before PR 1 (one-time checks)
+
+**Checked Nov 30, 2026** (after `firebase login --reauth`):
+- Cloud Functions API is **not enabled** on `bigt-minimart`, so no function was ever deployed. Enabling it needs Blaze.
+- Firestore database `(default)` exists.
+- Hosting channels: `live` (`bigt-minimart.web.app`) and `staging` (`bigt-minimart--staging-ulrdovaw.web.app`, expires 7 days after each deploy).
+- The account sees 4 projects; none is a staging project for BigT.
+
+Still to do:
+- Confirm in Firebase Console:
+  - the billing plan
+  - that Firestore is empty
+- ✅ Java for the Firestore emulator: OpenJDK 17 is installed.
+
+## 6. Out of scope
+- Moving Firestore to `asia-southeast3` (Bangkok). It would need a new project or database, and Singapore's latency is fine.
+- Offline support, backups beyond Firestore's own features, and data export. Consider scheduled exports after go-live.
