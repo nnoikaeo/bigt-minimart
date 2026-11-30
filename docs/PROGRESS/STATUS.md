@@ -436,6 +436,18 @@ Components (50 total):
    ├─ BP history (`pages/finance/bill-payment-history.vue`): same idea — "รับชำระบิล N รายการ · ยอด" + ค่าบริการ
    └─ Owner deposits: NOT shown on history pages — only on that day's detail page
 
+📋 Planned — Auditor decision card (Owner asked 30 พ.ย. 2569; MT + BP together)
+   ├─ Today: AuditorReviewSection ends with 3 buttons (ส่งคืนแก้ไข / ยืนยันพร้อมหมายเหตุ / ยืนยันการตรวจสอบ)
+   ├─ Wanted: the same layout as the Owner decision card (OwnerDecisionCard — 3 radio cards + one submit button)
+   ├─ Keep the current rules (CLAUDE.md "Auditor buttons"): no-issue option only when nothing to report; notes / send-back need issue details
+   └─ Also review the Manager / Assistant Manager / Cashier sections (Step 1, Step 2, transaction actions) for the same look
+
+📋 Planned — Workflow event history (Owner asked 30 พ.ย. 2569; MT + BP; details to decide)
+   ├─ Today: a day keeps only its latest state — a new send-back overwrites correctionNotes/At/By,
+   │   a redone Step 1/2 overwrites the old one, transaction edits keep only updatedAt → earlier send-backs are lost
+   └─ Wanted: a per-day event log (who / when / what: Step 1, Step 2, audit, send-back + reason, approve, transaction edits)
+       for reviewing problems over time — decide what to record and where to show it
+
 ❌ Dashboard & Reports (original Week 5-6 plan)
    ├─ Analytics dashboard
    ├─ Reports page / cash flow reports
