@@ -2,9 +2,9 @@
 
 **Last Updated**: Nov 30, 2026
 **Updated By**: Claude Code
-**Current Branch**: develop (latest merge: PR #179; main: code at release #181, Nov 30, 2026)
+**Current Branch**: develop (latest merge: PR #184; main: code at release #181, Nov 30, 2026)
 **Current Phase**: Testing — Service Harmonization (Manual Test → Bug Fix → E2E)
-**Next Up**: production has no API server — plan in `docs/DEVELOPMENT/PRODUCTION_LAUNCH_PLAN.md` (waiting for Owner decisions D1–D6, then PR 1–6); BUG-059 (owner Manager-side work on the page — needs Owner decision) + BUG-060 (BP decimal bill amount — decided); SHARED-1~2 manual test; then history summary columns (MT + BP, see "Planned" below); then PR 2 — borrow/repay sales cash (spec: `docs/REQUIREMENTS/DRAFT_QUEUE_AND_CASH_LOAN.md`)
+**Next Up**: production has no API server — plan in `docs/DEVELOPMENT/PRODUCTION_LAUNCH_PLAN.md` (D1–D6 decided; PR 1 merged #184 — next PR 2: Money Transfer on Firestore); BUG-059 (owner Manager-side work on the page — needs Owner decision) + BUG-060 (BP decimal bill amount — decided); SHARED-1~2 manual test; then history summary columns (MT + BP, see "Planned" below); then PR 2 — borrow/repay sales cash (spec: `docs/REQUIREMENTS/DRAFT_QUEUE_AND_CASH_LOAN.md`)
 
 ---
 
@@ -267,6 +267,13 @@ Timeline Status: Money Transfer feature fully shipped ✓
    ├─ assertDayStatus (server/utils/financeGuards.ts) — 409 Thai message when the day status does not allow the action (Owner decisions in the TESTING_PLAN BUG-037 row)
    ├─ BUG-058 BP POST /transactions + /balances/opening catch passes the status code through (401 not 500)
    └─ Found while testing: BUG-059 (owner cannot do Manager-side work from the page), BUG-060 (BP bill amount cannot have decimals)
+
+🗄️ Repository factory + Access Control on Firestore — launch plan PR 1 (PR #184, merged Nov 30 — ✅ Owner tested locally Nov 30: login, /admin/access-control, fee settings)
+   ├─ server/utils/repositories.ts: routes use getters; DATA_BACKEND=json (default) | firestore (unknown value throws)
+   ├─ Firestore (firebase-admin): Access Control (users, roles, permissions, rolePermissions, sidebarMenu/main) + settings/* fee configs (new ISettingsRepository)
+   ├─ MT / BP / Sales stay on JSON in both modes until PR 2–4
+   ├─ Contract tests JSON + Firestore emulator (npm run test:emulator, 44 passed)
+   └─ Found: client reads users/{uid} from Firestore at login → PR 5 rules cannot deny all (noted in the plan)
 ```
 
 ### Week 9 (Mar 23-25): Layout Consistency & Polish
@@ -376,16 +383,16 @@ Components (50 total):
 | Pages | 26 (16 functional, 10 placeholders) | ✅ |
 | Components | 50 | ✅ |
 | API routes | 72 | ✅ |
-| PRs merged (latest) | #179 | ✅ |
+| PRs merged (latest) | #184 | ✅ |
 | TypeScript errors (`nuxt typecheck`) | 0 | ✅ |
-| Unit/Integration tests (`vitest run`) | 535/535 passed (35 files) | ✅ |
+| Unit/Integration tests (`vitest run`) | 564 passed + 22 skipped (37 files; skipped = Firestore contract half, run with `npm run test:emulator`) | ✅ |
 | Production build (`nuxt build`) | Success | ✅ |
 | Money Transfer workflow | 9/9 statuses (unified) | ✅ |
 | Bill Payment workflow | Phase 1-6 Complete (27 Tasks) | ✅ |
 | Service Harmonization Testing | 8/17 tasks done (MT-1~4, BP-1~4); open bugs BUG-059 (Medium, owner Manager-side UI), BUG-060 (Medium, BP decimal amount); BUG-037 + BUG-052 + BUG-058 ✅ closed Nov 30 | 🔄 |
 | Design System components | 15 ui + 4 layout + 8 shared | ✅ |
 | Mobile responsive | Yes | ✅ |
-| CI (PR Check / Staging / Production) | PR Check + Staging passing (Nov 30, 2026, PR #179); Production deploy passed Nov 30, 2026 (release #181, Hosting only — API not deployed, see Tech debt) | ⚠️ |
+| CI (PR Check / Staging / Production) | PR Check + Staging passing (Nov 30, 2026, PR #184); Production deploy passed Nov 30, 2026 (release #181, Hosting only — API not deployed, see Tech debt) | ⚠️ |
 
 ---
 
@@ -428,7 +435,7 @@ Components (50 total):
    ├─ GitHub warns that Node.js 20 in the workflows is deprecated
    ├─ GET routes of MT + BP do not require login yet (write routes check login + role + day status since PR #179)
    ├─ PR Check workflow doesn't run `npm test`
-   ├─ Firestore migration not started (all data in public/data/*.json)
+   ├─ Firestore migration: Access Control + Settings done (PR #184, not used until DATA_BACKEND=firestore); MT / BP / Sales still JSON only
    ├─ 🔴 Production has no API server (checked Nov 30, 2026 after release #181): CI deploys Hosting only
    │   (FirebaseExtended/action-hosting-deploy), and the `nuxtServer` function that firebase.json rewrites
    │   every path to does not exist — only the prerendered `/` loads; `/login`, finance pages and every `/api/*`
