@@ -57,7 +57,9 @@ POST   /api/money-transfer/summaries/:date/approve  🔒  Owner: approved / appr
 `needs_correction` (Auditor or Owner) sends the day back to Manager, same as BP: keeps Step 1 and the
 transactions, clears `step2` / `auditorVerification` / `ownerApproval`, and stores `correctionNotes`,
 `needsCorrectionFrom` (status it was sent back from) and `correctionRequestedAt/By`
-(`moneyTransferJsonRepository.requestCorrection`).
+(`requestCorrection` in `server/repositories/money-transfer-flows.ts`).
+
+Every MT write route that reads then writes runs its body in `getMoneyTransferRepository().runInTransaction` (all-or-nothing; one Firestore transaction when `DATA_BACKEND=firestore`).
 
 ### Favorites
 ```

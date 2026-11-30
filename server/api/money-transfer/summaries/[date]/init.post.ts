@@ -14,23 +14,24 @@ import { FINANCE_ROLES } from '~/server/utils/financeGuards'
 export default defineEventHandler(async (event) => {
   await requireServerRole(event, FINANCE_ROLES.manager)
   try {
-    await getMoneyTransferRepository().init()
+    // One unit of work: the checks, balance, transaction and summary writes commit together
+    return await getMoneyTransferRepository().runInTransaction(async (repo) => {
+      const date = event.context.params?.date
+      if (!date) {
+        throw createError({ statusCode: 400, message: 'Date is required in format YYYY-MM-DD' })
+      }
 
-    const date = event.context.params?.date
-    if (!date) {
-      throw createError({ statusCode: 400, message: 'Date is required in format YYYY-MM-DD' })
-    }
+      const existing = await repo.getDailySummary(date)
+      if (existing) {
+        return { success: true, data: existing, created: false }
+      }
 
-    const existing = await getMoneyTransferRepository().getDailySummary(date)
-    if (existing) {
-      return { success: true, data: existing, created: false }
-    }
+      const summary = await repo.createDailySummary(date)
+      console.log(`[POST /api/money-transfer/summaries/${date}/init] Created new summary`)
 
-    const summary = await getMoneyTransferRepository().createDailySummary(date)
-    console.log(`[POST /api/money-transfer/summaries/${date}/init] Created new summary`)
-
-    setResponseStatus(event, 201)
-    return { success: true, data: summary, created: true }
+      setResponseStatus(event, 201)
+      return { success: true, data: summary, created: true }
+    })
   } catch (error: any) {
     console.error('[POST /api/money-transfer/summaries/[date]/init] Error:', error)
     if (error.statusCode) throw error

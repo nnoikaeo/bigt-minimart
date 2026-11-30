@@ -15,33 +15,34 @@ import { todayISO } from '~/utils/date'
 export default defineEventHandler(async (event) => {
   const authUser = await requireServerRole(event, FINANCE_ROLES.manager)
   try {
-    await getMoneyTransferRepository().init()
+    // One unit of work: the checks, balance, transaction and summary writes commit together
+    return await getMoneyTransferRepository().runInTransaction(async (repo) => {
+      const body = await readBody(event)
+      const { amount, source } = body
+      const date: string = body.date || todayISO()
 
-    const body = await readBody(event)
-    const { amount, source } = body
-    const date: string = body.date || todayISO()
+      if (amount === undefined || amount === null || amount < 0) {
+        throw createError({ statusCode: 400, message: 'amount ต้องมีค่า >= 0' })
+      }
+      if (source !== 'carryover' && source !== 'manual') {
+        throw createError({ statusCode: 400, message: "source ต้องเป็น 'carryover' หรือ 'manual'" })
+      }
 
-    if (amount === undefined || amount === null || amount < 0) {
-      throw createError({ statusCode: 400, message: 'amount ต้องมีค่า >= 0' })
-    }
-    if (source !== 'carryover' && source !== 'manual') {
-      throw createError({ statusCode: 400, message: "source ต้องเป็น 'carryover' หรือ 'manual'" })
-    }
+      assertDayStatus('record', (await repo.getDailySummary(date))?.workflowStatus)
 
-    assertDayStatus('record', (await getMoneyTransferRepository().getDailySummary(date))?.workflowStatus)
+      console.log(`[POST /api/money-transfer/balances/opening] date=${date}, amount=${amount}, source=${source}`)
 
-    console.log(`[POST /api/money-transfer/balances/opening] date=${date}, amount=${amount}, source=${source}`)
+      const balance = await repo.setOpeningBalance(date, amount, source, authUser.uid)
 
-    const balance = await getMoneyTransferRepository().setOpeningBalance(date, amount, source, authUser.uid)
+      // The day's summary starts with real work (opening balance / first transaction), not on page view
+      if (!(await repo.getDailySummary(date))) {
+        await repo.createDailySummary(date)
+      }
 
-    // The day's summary starts with real work (opening balance / first transaction), not on page view
-    if (!(await getMoneyTransferRepository().getDailySummary(date))) {
-      await getMoneyTransferRepository().createDailySummary(date)
-    }
+      console.log(`[POST /api/money-transfer/balances/opening] Opening balance set:`, balance.bankAccount)
 
-    console.log(`[POST /api/money-transfer/balances/opening] Opening balance set:`, balance.bankAccount)
-
-    return { success: true, data: balance }
+      return { success: true, data: balance }
+    })
   } catch (error: any) {
     if (error.statusCode) throw error
     console.error('[POST /api/money-transfer/balances/opening] Error:', error)

@@ -17,22 +17,23 @@ export default defineEventHandler(async (event) => {
   }
 
   try {
-    await getMoneyTransferRepository().init()
+    // One unit of work: the checks, balance, transaction and summary writes commit together
+    return await getMoneyTransferRepository().runInTransaction(async (repo) => {
+      const transaction = await repo.getTransaction(id)
+      assertDayStatus('record', (await repo.getDailySummary(transaction.date))?.workflowStatus)
 
-    const transaction = await getMoneyTransferRepository().getTransaction(id)
-    assertDayStatus('record', (await getMoneyTransferRepository().getDailySummary(transaction.date))?.workflowStatus)
+      if (transaction.status !== 'draft') {
+        throw createError({
+          statusCode: 422,
+          message: 'Only draft transactions can be deleted',
+        })
+      }
 
-    if (transaction.status !== 'draft') {
-      throw createError({
-        statusCode: 422,
-        message: 'Only draft transactions can be deleted',
-      })
-    }
+      await repo.deleteTransaction(id)
+      console.log(`[DELETE /api/money-transfer/transactions/${id}] Deleted successfully`)
 
-    await getMoneyTransferRepository().deleteTransaction(id)
-    console.log(`[DELETE /api/money-transfer/transactions/${id}] Deleted successfully`)
-
-    return { success: true, message: 'Transaction deleted successfully' }
+      return { success: true, message: 'Transaction deleted successfully' }
+    })
   } catch (error: any) {
     console.error(`[DELETE /api/money-transfer/transactions/${id}] Error:`, error)
 

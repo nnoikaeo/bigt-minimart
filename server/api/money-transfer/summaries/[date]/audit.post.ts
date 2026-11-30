@@ -50,131 +50,131 @@ const auditSchema = z.object({
 export default defineEventHandler(async (event) => {
   const authUser = await requireServerRole(event, FINANCE_ROLES.auditor)
   try {
-    // Initialize repository
-    await getMoneyTransferRepository().init()
+    // One unit of work: the checks, balance, transaction and summary writes commit together
+    return await getMoneyTransferRepository().runInTransaction(async (repo) => {
+      // Get date from route params
+      const date = event.context.params?.date
 
-    // Get date from route params
-    const date = event.context.params?.date
+      if (!date) {
+        throw createError({
+          statusCode: 400,
+          message: 'Date is required in format YYYY-MM-DD',
+        })
+      }
 
-    if (!date) {
-      throw createError({
-        statusCode: 400,
-        message: 'Date is required in format YYYY-MM-DD',
-      })
-    }
+      console.log('[POST /api/money-transfer/summaries/[date]/audit] Date:', date)
 
-    console.log('[POST /api/money-transfer/summaries/[date]/audit] Date:', date)
+      // Parse and validate request body
+      const body = await readBody(event)
+      const validated = auditSchema.parse(body)
 
-    // Parse and validate request body
-    const body = await readBody(event)
-    const validated = auditSchema.parse(body)
+      console.log('[POST /api/money-transfer/summaries/[date]/audit] Validated data:', validated)
 
-    console.log('[POST /api/money-transfer/summaries/[date]/audit] Validated data:', validated)
+      // Get summary
+      const summary = await repo.getDailySummary(date)
 
-    // Get summary
-    const summary = await getMoneyTransferRepository().getDailySummary(date)
+      if (!summary) {
+        throw createError({
+          statusCode: 404,
+          message: `No summary found for ${date}. Please complete Step 1 first.`,
+        })
+      }
 
-    if (!summary) {
-      throw createError({
-        statusCode: 404,
-        message: `No summary found for ${date}. Please complete Step 1 first.`,
-      })
-    }
+      assertDayStatus('audit', summary.workflowStatus)
 
-    assertDayStatus('audit', summary.workflowStatus)
+      if (summary.step1?.status !== 'completed') {
+        throw createError({
+          statusCode: 400,
+          message: 'Step 1 must be completed before conducting audit',
+        })
+      }
 
-    if (summary.step1?.status !== 'completed') {
-      throw createError({
-        statusCode: 400,
-        message: 'Step 1 must be completed before conducting audit',
-      })
-    }
+      if (summary.step2?.status !== 'completed') {
+        throw createError({
+          statusCode: 400,
+          message: 'Step 2 must be completed before conducting audit',
+        })
+      }
 
-    if (summary.step2?.status !== 'completed') {
-      throw createError({
-        statusCode: 400,
-        message: 'Step 2 must be completed before conducting audit',
-      })
-    }
+      // Get all completed transactions for audit reference
+      const transactions = await repo.getTransactionsByDate(date)
+      const completed = transactions.filter(t => t.status === 'completed')
 
-    // Get all completed transactions for audit reference
-    const transactions = await getMoneyTransferRepository().getTransactionsByDate(date)
-    const completed = transactions.filter(t => t.status === 'completed')
+      console.log(
+        `[POST /api/money-transfer/summaries/[date]/audit] Auditing ${completed.length} transactions`
+      )
 
-    console.log(
-      `[POST /api/money-transfer/summaries/[date]/audit] Auditing ${completed.length} transactions`
-    )
+      const isRejected = validated.auditResult === 'rejected'
 
-    const isRejected = validated.auditResult === 'rejected'
+      // Determine workflow status: explicit outcome takes priority
+      let newWorkflowStatus: 'audited' | 'audited_with_issues' | 'needs_correction'
+      if (validated.outcome) {
+        newWorkflowStatus = validated.outcome
+      } else {
+        newWorkflowStatus = isRejected ? 'needs_correction' : 'audited'
+      }
 
-    // Determine workflow status: explicit outcome takes priority
-    let newWorkflowStatus: 'audited' | 'audited_with_issues' | 'needs_correction'
-    if (validated.outcome) {
-      newWorkflowStatus = validated.outcome
-    } else {
-      newWorkflowStatus = isRejected ? 'needs_correction' : 'audited'
-    }
+      // Send back to Manager (same as BP): keep Step 1, clear Step 2 + audit
+      if (newWorkflowStatus === 'needs_correction') {
+        const correctedSummary = await repo.requestCorrection(date, {
+          notes: validated.issuesFound || validated.auditNotes || '',
+          requestedBy: authUser.uid,
+        })
+        setResponseStatus(event, 200)
+        return {
+          success: true,
+          data: correctedSummary,
+          message: 'Sent back to Manager for correction.',
+        }
+      }
 
-    // Send back to Manager (same as BP): keep Step 1, clear Step 2 + audit
-    if (newWorkflowStatus === 'needs_correction') {
-      const correctedSummary = await getMoneyTransferRepository().requestCorrection(date, {
-        notes: validated.issuesFound || validated.auditNotes || '',
-        requestedBy: authUser.uid,
-      })
+      const now = new Date().toISOString()
+
+      // Build update payload
+      const updatePayload: Record<string, any> = {
+        auditorVerification: {
+          status: 'completed',
+          completedAt: now,
+          completedBy: authUser.uid,
+          completedByName: authUser.name ?? 'Auditor',
+          transactionsVerified: validated.transactionsVerified,
+          transactionsWithIssues: validated.transactionsWithIssues,
+          bankStatementVerified: validated.bankStatementVerified,
+          bankStatementAmount: validated.bankStatementAmount,
+          bankBalanceMatches: validated.bankBalanceMatches ?? false,
+          auditorCash: validated.auditorCash,
+          auditNotes: validated.auditNotes,
+          issuesFound: validated.issuesFound ? [validated.issuesFound] : undefined,
+          auditResult: (isRejected ? 'major_issues' : validated.auditResult) as 'no_issues' | 'minor_issues' | 'major_issues',
+          txnIssueStatus: validated.txnIssueStatus,
+        },
+        workflowStatus: newWorkflowStatus,
+      }
+
+      // Update summary with auditor verification data
+      const updatedSummary = await repo.updateDailySummary(date, updatePayload)
+
+      console.log(`[POST /api/money-transfer/summaries/[date]/audit] Completed audit for ${date}`)
+
       setResponseStatus(event, 200)
       return {
         success: true,
-        data: correctedSummary,
-        message: 'Sent back to Manager for correction.',
+        data: updatedSummary,
+        message: 'Audit completed successfully. Ready for owner approval.',
+        auditSummary: {
+          transactionsVerified: validated.transactionsVerified,
+          transactionsWithIssues: validated.transactionsWithIssues,
+          bankStatementVerified: validated.bankStatementVerified,
+          auditResult: validated.auditResult,
+          auditResultLabel:
+            validated.auditResult === 'no_issues'
+              ? '✅ No issues found'
+              : validated.auditResult === 'minor_issues'
+                ? '⚠️ Minor issues found'
+                : '❌ Major issues found',
+        },
       }
-    }
-
-    const now = new Date().toISOString()
-
-    // Build update payload
-    const updatePayload: Record<string, any> = {
-      auditorVerification: {
-        status: 'completed',
-        completedAt: now,
-        completedBy: authUser.uid,
-        completedByName: authUser.name ?? 'Auditor',
-        transactionsVerified: validated.transactionsVerified,
-        transactionsWithIssues: validated.transactionsWithIssues,
-        bankStatementVerified: validated.bankStatementVerified,
-        bankStatementAmount: validated.bankStatementAmount,
-        bankBalanceMatches: validated.bankBalanceMatches ?? false,
-        auditorCash: validated.auditorCash,
-        auditNotes: validated.auditNotes,
-        issuesFound: validated.issuesFound ? [validated.issuesFound] : undefined,
-        auditResult: (isRejected ? 'major_issues' : validated.auditResult) as 'no_issues' | 'minor_issues' | 'major_issues',
-        txnIssueStatus: validated.txnIssueStatus,
-      },
-      workflowStatus: newWorkflowStatus,
-    }
-
-    // Update summary with auditor verification data
-    const updatedSummary = await getMoneyTransferRepository().updateDailySummary(date, updatePayload)
-
-    console.log(`[POST /api/money-transfer/summaries/[date]/audit] Completed audit for ${date}`)
-
-    setResponseStatus(event, 200)
-    return {
-      success: true,
-      data: updatedSummary,
-      message: 'Audit completed successfully. Ready for owner approval.',
-      auditSummary: {
-        transactionsVerified: validated.transactionsVerified,
-        transactionsWithIssues: validated.transactionsWithIssues,
-        bankStatementVerified: validated.bankStatementVerified,
-        auditResult: validated.auditResult,
-        auditResultLabel:
-          validated.auditResult === 'no_issues'
-            ? '✅ No issues found'
-            : validated.auditResult === 'minor_issues'
-              ? '⚠️ Minor issues found'
-              : '❌ Major issues found',
-      },
-    }
+    })
   } catch (error: any) {
     console.error('[POST /api/money-transfer/summaries/[date]/audit] Error:', error)
 

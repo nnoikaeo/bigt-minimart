@@ -53,150 +53,150 @@ const createTransactionSchema = z.object({
 export default defineEventHandler(async (event) => {
   const authUser = await requireServerRole(event, FINANCE_ROLES.manager)
   try {
-    // Initialize repository
-    await getMoneyTransferRepository().init()
+    // One unit of work: the checks, balance, transaction and summary writes commit together
+    return await getMoneyTransferRepository().runInTransaction(async (repo) => {
+      const body = await readBody(event)
+      console.log('[POST /api/money-transfer/transactions] Request body:', body)
 
-    const body = await readBody(event)
-    console.log('[POST /api/money-transfer/transactions] Request body:', body)
+      // Validate input
+      const validatedData = createTransactionSchema.parse(body)
+      console.log('[POST /api/money-transfer/transactions] Validated data:', validatedData)
+      assertDayStatus('record', (await repo.getDailySummary(validatedData.date))?.workflowStatus)
 
-    // Validate input
-    const validatedData = createTransactionSchema.parse(body)
-    console.log('[POST /api/money-transfer/transactions] Validated data:', validatedData)
-    assertDayStatus('record', (await getMoneyTransferRepository().getDailySummary(validatedData.date))?.workflowStatus)
+      // Get current balance for this date
+      const currentBalance = await repo.getCurrentBalance(validatedData.date)
+      console.log(
+        `[POST /api/money-transfer/transactions] Current balance for ${validatedData.date}:`,
+        currentBalance
+      )
 
-    // Get current balance for this date
-    const currentBalance = await getMoneyTransferRepository().getCurrentBalance(validatedData.date)
-    console.log(
-      `[POST /api/money-transfer/transactions] Current balance for ${validatedData.date}:`,
-      currentBalance
-    )
+      // Draft queue: every transfer/withdrawal waits for "ดำเนินการ" after the bank app;
+      // owner deposits have no bank-app step and complete immediately.
+      const finalStatus: 'draft' | 'completed' =
+        validatedData.transactionType === 'owner_deposit' ? 'completed' : 'draft'
 
-    // Draft queue: every transfer/withdrawal waits for "ดำเนินการ" after the bank app;
-    // owner deposits have no bank-app step and complete immediately.
-    const finalStatus: 'draft' | 'completed' =
-      validatedData.transactionType === 'owner_deposit' ? 'completed' : 'draft'
+      // Calculate balance impacts
+      let balanceAfterBankAccount = currentBalance.bankAccount
+      let balanceAfterTransferCash = currentBalance.transferCash
+      let balanceAfterServiceFeeCash = currentBalance.serviceFeeCash
+      let balanceAfterServiceFeeTransfer = currentBalance.serviceFeeTransfer
 
-    // Calculate balance impacts
-    let balanceAfterBankAccount = currentBalance.bankAccount
-    let balanceAfterTransferCash = currentBalance.transferCash
-    let balanceAfterServiceFeeCash = currentBalance.serviceFeeCash
-    let balanceAfterServiceFeeTransfer = currentBalance.serviceFeeTransfer
+      if (finalStatus === 'completed') {
+        if (validatedData.transactionType === 'owner_deposit') {
+          // Owner deposits — owner adds money to bank account
+          balanceAfterBankAccount = currentBalance.bankAccount + validatedData.amount
+        } else if (validatedData.transactionType === 'withdrawal') {
+          // Withdrawal — customer sends to owner's bank, owner pays out cash
+          balanceAfterBankAccount = currentBalance.bankAccount + validatedData.amount
+          balanceAfterTransferCash = currentBalance.transferCash - validatedData.amount
 
-    if (finalStatus === 'completed') {
-      if (validatedData.transactionType === 'owner_deposit') {
-        // Owner deposits — owner adds money to bank account
-        balanceAfterBankAccount = currentBalance.bankAccount + validatedData.amount
-      } else if (validatedData.transactionType === 'withdrawal') {
-        // Withdrawal — customer sends to owner's bank, owner pays out cash
-        balanceAfterBankAccount = currentBalance.bankAccount + validatedData.amount
-        balanceAfterTransferCash = currentBalance.transferCash - validatedData.amount
-
-        // Commission handling
-        // transfer commission = customer also transfers commission via bank → add to bankAccount
-        if (validatedData.commission && validatedData.commission > 0) {
-          if (validatedData.commissionType === 'cash') {
-            balanceAfterServiceFeeCash = currentBalance.serviceFeeCash + validatedData.commission
-          } else if (validatedData.commissionType === 'transfer') {
-            balanceAfterBankAccount += validatedData.commission
-            balanceAfterServiceFeeTransfer =
-              currentBalance.serviceFeeTransfer + validatedData.commission
+          // Commission handling
+          // transfer commission = customer also transfers commission via bank → add to bankAccount
+          if (validatedData.commission && validatedData.commission > 0) {
+            if (validatedData.commissionType === 'cash') {
+              balanceAfterServiceFeeCash = currentBalance.serviceFeeCash + validatedData.commission
+            } else if (validatedData.commissionType === 'transfer') {
+              balanceAfterBankAccount += validatedData.commission
+              balanceAfterServiceFeeTransfer =
+                currentBalance.serviceFeeTransfer + validatedData.commission
+            }
           }
-        }
-      } else {
-        // Transfer — customer gives cash, owner transfers from bank
-        balanceAfterBankAccount = currentBalance.bankAccount - validatedData.amount
-        balanceAfterTransferCash = currentBalance.transferCash + validatedData.amount
+        } else {
+          // Transfer — customer gives cash, owner transfers from bank
+          balanceAfterBankAccount = currentBalance.bankAccount - validatedData.amount
+          balanceAfterTransferCash = currentBalance.transferCash + validatedData.amount
 
-        // Commission handling
-        if (validatedData.commission && validatedData.commission > 0) {
-          if (validatedData.commissionType === 'cash') {
-            balanceAfterServiceFeeCash = currentBalance.serviceFeeCash + validatedData.commission
-          } else if (validatedData.commissionType === 'transfer') {
-            balanceAfterServiceFeeTransfer =
-              currentBalance.serviceFeeTransfer + validatedData.commission
+          // Commission handling
+          if (validatedData.commission && validatedData.commission > 0) {
+            if (validatedData.commissionType === 'cash') {
+              balanceAfterServiceFeeCash = currentBalance.serviceFeeCash + validatedData.commission
+            } else if (validatedData.commissionType === 'transfer') {
+              balanceAfterServiceFeeTransfer =
+                currentBalance.serviceFeeTransfer + validatedData.commission
+            }
           }
         }
       }
-    }
 
-    // Create transaction with balance snapshots
-    const transactionData: Omit<MoneyTransferTransaction, 'id' | 'createdAt' | 'updatedAt'> = {
-      date: validatedData.date,
-      datetime: validatedData.datetime,
-      transactionType: validatedData.transactionType,
-      channel: validatedData.channel,
-      promptpayIdentifierType: validatedData.promptpayIdentifierType,
-      promptpayIdentifier: validatedData.promptpayIdentifier,
-      promptpayAccountName: validatedData.promptpayAccountName,
-      bankName: validatedData.bankName,
-      accountNumber: validatedData.accountNumber,
-      accountName: validatedData.accountName,
-      amount: validatedData.amount,
-      commission: validatedData.transactionType === 'owner_deposit' ? 0 : (validatedData.commission || 0),
-      commissionType: validatedData.transactionType === 'owner_deposit' ? undefined : validatedData.commissionType,
-      customerName: validatedData.customerName,
-      status: finalStatus,
-      recordedBy: authUser.uid, // server-verified identity overrides client-supplied value
-      recordedByName: authUser.name ?? validatedData.recordedByName ?? authUser.uid,
-      notes: validatedData.notes,
-      balanceImpact: {
-        bankAccountBefore: Number(currentBalance.bankAccount),
-        bankAccountAfter: Number(balanceAfterBankAccount),
-        transferCashBefore: Number(currentBalance.transferCash),
-        transferCashAfter: Number(balanceAfterTransferCash),
-        serviceFeeBeforeCash: Number(currentBalance.serviceFeeCash),
-        serviceFeeAfterCash: Number(balanceAfterServiceFeeCash),
-        serviceFeeBeforeTransfer: Number(currentBalance.serviceFeeTransfer),
-        serviceFeeAfterTransfer: Number(balanceAfterServiceFeeTransfer),
-      },
-    }
+      // Create transaction with balance snapshots
+      const transactionData: Omit<MoneyTransferTransaction, 'id' | 'createdAt' | 'updatedAt'> = {
+        date: validatedData.date,
+        datetime: validatedData.datetime,
+        transactionType: validatedData.transactionType,
+        channel: validatedData.channel,
+        promptpayIdentifierType: validatedData.promptpayIdentifierType,
+        promptpayIdentifier: validatedData.promptpayIdentifier,
+        promptpayAccountName: validatedData.promptpayAccountName,
+        bankName: validatedData.bankName,
+        accountNumber: validatedData.accountNumber,
+        accountName: validatedData.accountName,
+        amount: validatedData.amount,
+        commission: validatedData.transactionType === 'owner_deposit' ? 0 : (validatedData.commission || 0),
+        commissionType: validatedData.transactionType === 'owner_deposit' ? undefined : validatedData.commissionType,
+        customerName: validatedData.customerName,
+        status: finalStatus,
+        recordedBy: authUser.uid, // server-verified identity overrides client-supplied value
+        recordedByName: authUser.name ?? validatedData.recordedByName ?? authUser.uid,
+        notes: validatedData.notes,
+        balanceImpact: {
+          bankAccountBefore: Number(currentBalance.bankAccount),
+          bankAccountAfter: Number(balanceAfterBankAccount),
+          transferCashBefore: Number(currentBalance.transferCash),
+          transferCashAfter: Number(balanceAfterTransferCash),
+          serviceFeeBeforeCash: Number(currentBalance.serviceFeeCash),
+          serviceFeeAfterCash: Number(balanceAfterServiceFeeCash),
+          serviceFeeBeforeTransfer: Number(currentBalance.serviceFeeTransfer),
+          serviceFeeAfterTransfer: Number(balanceAfterServiceFeeTransfer),
+        },
+      }
 
-    // Add to repository
-    const newTransaction = await getMoneyTransferRepository().addTransaction(transactionData)
-    console.log('[POST /api/money-transfer/transactions] Created transaction:', newTransaction.id)
+      // Add to repository
+      const newTransaction = await repo.addTransaction(transactionData)
+      console.log('[POST /api/money-transfer/transactions] Created transaction:', newTransaction.id)
 
-    // If transaction is completed, update balance
-    if (finalStatus === 'completed') {
-      await getMoneyTransferRepository().updateBalance(validatedData.date, {
-        bankAccount: balanceAfterBankAccount,
-        transferCash: balanceAfterTransferCash,
-        serviceFeeCash: balanceAfterServiceFeeCash,
-        serviceFeeTransfer: balanceAfterServiceFeeTransfer,
+      // If transaction is completed, update balance
+      if (finalStatus === 'completed') {
+        await repo.updateBalance(validatedData.date, {
+          bankAccount: balanceAfterBankAccount,
+          transferCash: balanceAfterTransferCash,
+          serviceFeeCash: balanceAfterServiceFeeCash,
+          serviceFeeTransfer: balanceAfterServiceFeeTransfer,
+        })
+        console.log('[POST /api/money-transfer/transactions] Updated balance')
+      }
+
+      // Update daily summary with transaction counts
+      let summary = await repo.getDailySummary(validatedData.date)
+      if (!summary) {
+        summary = await repo.createDailySummary(validatedData.date)
+      }
+
+      const transactions = await repo.getTransactionsByDate(validatedData.date)
+      const completed = transactions.filter(t => t.status === 'completed')
+
+      await repo.updateDailySummary(validatedData.date, {
+        step1: {
+          ...summary.step1,
+          totalTransactions: transactions.length,
+          completedTransactions: completed.length,
+          draftTransactions: transactions.filter(t => t.status === 'draft').length,
+          totalAmount: completed.reduce((sum, t) => sum + t.amount, 0),
+          totalCommission: completed
+            .filter(t => t.transactionType !== 'owner_deposit')
+            .reduce((sum, t) => sum + (t.commission || 0), 0),
+        },
       })
-      console.log('[POST /api/money-transfer/transactions] Updated balance')
-    }
 
-    // Update daily summary with transaction counts
-    let summary = await getMoneyTransferRepository().getDailySummary(validatedData.date)
-    if (!summary) {
-      summary = await getMoneyTransferRepository().createDailySummary(validatedData.date)
-    }
-
-    const transactions = await getMoneyTransferRepository().getTransactionsByDate(validatedData.date)
-    const completed = transactions.filter(t => t.status === 'completed')
-
-    await getMoneyTransferRepository().updateDailySummary(validatedData.date, {
-      step1: {
-        ...summary.step1,
-        totalTransactions: transactions.length,
-        completedTransactions: completed.length,
-        draftTransactions: transactions.filter(t => t.status === 'draft').length,
-        totalAmount: completed.reduce((sum, t) => sum + t.amount, 0),
-        totalCommission: completed
-          .filter(t => t.transactionType !== 'owner_deposit')
-          .reduce((sum, t) => sum + (t.commission || 0), 0),
-      },
+      setResponseStatus(event, 201)
+      return {
+        success: true,
+        data: newTransaction,
+        message:
+          finalStatus === 'draft'
+            ? 'Transaction queued as draft'
+            : 'Transaction created successfully',
+      }
     })
-
-    setResponseStatus(event, 201)
-    return {
-      success: true,
-      data: newTransaction,
-      message:
-        finalStatus === 'draft'
-          ? 'Transaction queued as draft'
-          : 'Transaction created successfully',
-    }
   } catch (error: any) {
     console.error('[POST /api/money-transfer/transactions] Error:', error)
 

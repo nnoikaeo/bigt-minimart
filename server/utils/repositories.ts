@@ -6,8 +6,8 @@
  * - `json` (default) — public/data/*.json, local development
  * - `firestore`      — Firestore through firebase-admin (deployed environments, emulator)
  *
- * Firestore is implemented for Access Control + Settings. Money Transfer, Bill Payment and
- * Daily Sales still use JSON in both modes until PR 2 / 3 / 4 (a warning is logged once).
+ * Firestore is implemented for Access Control, Settings and Money Transfer. Bill Payment and
+ * Daily Sales still use JSON in both modes until PR 3 / 4 (a warning is logged once).
  *
  * The Admin SDK (server/utils/firebase-admin.ts) is imported only on the first Firestore call,
  * so DATA_BACKEND=json behaves exactly as before.
@@ -21,6 +21,8 @@ import type { ISettingsRepository } from '~/server/repositories/settings.reposit
 import { SettingsJsonRepository } from '~/server/repositories/settings-json.repository'
 import { SettingsFirestoreRepository } from '~/server/repositories/settings-firestore.repository'
 import { moneyTransferJsonRepository } from '~/server/repositories/money-transfer-json.repository'
+import { MoneyTransferFirestoreRepository } from '~/server/repositories/money-transfer-firestore.repository'
+import type { IMoneyTransferRepository } from '~/types/repositories'
 import { billPaymentJsonRepository } from '~/server/repositories/bill-payment-json.repository'
 import { salesJsonRepository } from '~/server/repositories/sales-json.repository'
 
@@ -85,8 +87,10 @@ export function getSettingsRepository(): ISettingsRepository {
     : once('settings:json', () => new SettingsJsonRepository())
 }
 
-export function getMoneyTransferRepository(): typeof moneyTransferJsonRepository {
-  return jsonUntilMigrated('Money Transfer', 'PR 2', moneyTransferJsonRepository)
+export function getMoneyTransferRepository(): IMoneyTransferRepository {
+  return getDataBackend() === 'firestore'
+    ? once('money-transfer:firestore', () => new MoneyTransferFirestoreRepository(adminDb))
+    : moneyTransferJsonRepository
 }
 
 export function getBillPaymentRepository(): typeof billPaymentJsonRepository {

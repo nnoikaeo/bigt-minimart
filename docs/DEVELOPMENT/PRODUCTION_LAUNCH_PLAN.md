@@ -1,6 +1,6 @@
 # Production Launch Plan — API server + Firestore
 
-**Status**: 🔄 In progress — D1–D6 decided (Owner, Nov 30, 2026). PR 1 merged (#184); next: PR 2.
+**Status**: 🔄 In progress — D1–D6 decided (Owner, Nov 30, 2026). PR 1 merged (#184); PR 2 in review; next: PR 3.
 **Created**: Nov 30, 2026, after release #181
 **Related**: [DEPLOYMENT.md](./DEPLOYMENT.md) · [CI_CD.md](./CI_CD.md) · [FIREBASE.md](../TECHNICAL/FIREBASE.md) · [server/repositories/README.md](../../server/repositories/README.md)
 
@@ -82,12 +82,22 @@ Two more problems become real once the server runs on the internet:
 - The Access Control JSON repo now imports `firebase-admin` lazily, so routes that load the factory work without a service account.
 - Contract tests: `tests/unit/server/accessControlRepository.contract.spec.ts`. `npm test` runs the JSON half. `npm run test:emulator` runs both halves (22 + 22). `tests/unit/server/repositoryFactory.spec.ts` covers the getters.
 
-### PR 2 — Money Transfer on Firestore
+### PR 2 — Money Transfer on Firestore — 🔄 in review (Nov 30, 2026)
 - Rewrite `money-transfer-firestore.repository.ts` on `firebase-admin` to match today's JSON repository.
   - It covers the draft queue, Step 1 / 2, audit, approval and `requestCorrection` (`FieldValue.delete()` for the cleared fields).
   - Add the missing methods to `IMoneyTransferRepository`.
 - Collections: `mtTransactions`, `mtSummaries/{date}`, `mtBalances/{date}`, `mtFavorites`.
 - Wrap the summary and balance updates that read then write in Firestore **transactions**. The JSON repo is safe today only because one process handles all requests.
+
+**As built** (details in `server/repositories/README.md` → "Units of work"):
+- `IMoneyTransferRepository` gains `requestCorrection` and `runInTransaction(fn)`.
+- The 11 MT write routes that read then write (transactions ×5, opening balance, summaries init / step 1 / step 2 / audit / approve) run their body in `runInTransaction` and use only `repo` inside. The day-status check is inside the unit too. Favorites routes are single calls and are already atomic.
+- Firestore: `FirestoreUnitOfWork` keeps writes until the end of the callback, because Firestore transactions need all reads before writes and the routes read again after writing. Firestore retries the callback on conflict.
+- JSON: `runInTransaction` runs units one at a time and, on error, puts the data back and re-saves the files. JSON is now safe against two requests at once as well.
+- Cleared fields: an update replaces the whole document (data normalised like `JSON.stringify`), so `undefined` removes the field. `FieldValue.delete()` is not needed.
+- Shared rules moved to `money-transfer-flows.ts`, used by both repos. `seedMoneyTransfer(db, data)` is there for the PR 5 seed script.
+- Queries use one field each (no composite indexes); sorting is in memory.
+- Tests: `moneyTransferRepository.contract.spec.ts` (26 cases × JSON + Firestore). It includes rollback, reads after writes in one unit, 5 concurrent read-then-write units with no lost update, and a round trip of the real `public/data` files. Smoke test of the built server on the emulator seeded with `public/data`: GET summaries / transactions / balances / previous return the same data as JSON, and POST without a token returns 401.
 
 ### PR 3 — Bill Payment on Firestore
 - Add `IBillPaymentRepository` from the JSON class and implement it on Firestore, with the same collection shape and transaction rules as MT.

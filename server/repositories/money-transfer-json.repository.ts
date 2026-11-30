@@ -14,6 +14,18 @@ import type {
   FavoriteTransfer,
   IMoneyTransferRepository,
 } from '~/types/repositories'
+import {
+  completeDraftTransactionFlow,
+  completeStep1Flow,
+  completeStep2Flow,
+  newBalance,
+  newDailySummary,
+  newFavoriteId,
+  newTransactionId,
+  requestCorrectionFlow,
+  setOpeningBalanceFlow,
+  validateTransaction,
+} from './money-transfer-flows'
 
 /**
  * JSON Repository for Money Transfer Service
@@ -32,17 +44,54 @@ export class MoneyTransferJsonRepository implements IMoneyTransferRepository {
   private balancesFile: string
   private favoritesFile: string
 
-  constructor() {
-    // Store data in public directory for easy access during development
-    this.transactionsFile = join(
-      process.cwd(),
-      'public',
-      'data',
-      'money-transfer-transactions.json'
-    )
-    this.summariesFile = join(process.cwd(), 'public', 'data', 'money-transfer-summaries.json')
-    this.balancesFile = join(process.cwd(), 'public', 'data', 'money-transfer-balances.json')
-    this.favoritesFile = join(process.cwd(), 'public', 'data', 'money-transfer-favorites.json')
+  /** Number of save() calls — runInTransaction uses it to know whether a failed unit wrote files */
+  private saveCount = 0
+  /** runInTransaction queue: one unit of work at a time */
+  private lock: Promise<unknown> = Promise.resolve()
+
+  /** @param dataDir folder with the JSON files (default `public/data`; tests pass a temp folder) */
+  constructor(private dataDir: string = join(process.cwd(), 'public', 'data')) {
+    this.transactionsFile = join(dataDir, 'money-transfer-transactions.json')
+    this.summariesFile = join(dataDir, 'money-transfer-summaries.json')
+    this.balancesFile = join(dataDir, 'money-transfer-balances.json')
+    this.favoritesFile = join(dataDir, 'money-transfer-favorites.json')
+  }
+
+  /**
+   * Run `fn` as one unit of work: units run one at a time (no interleaving between requests),
+   * and when `fn` throws after writing, the data is put back as it was before `fn` and saved.
+   * Do not call runInTransaction again inside `fn` (it would wait for itself).
+   */
+  async runInTransaction<T>(fn: (repo: IMoneyTransferRepository) => Promise<T>): Promise<T> {
+    const unit = async (): Promise<T> => {
+      await this.init()
+      const before = structuredClone({
+        transactions: this.transactions,
+        summaries: this.summaries,
+        balances: this.balances,
+        favorites: this.favorites,
+      })
+      const savesBefore = this.saveCount
+      try {
+        return await fn(this)
+      } catch (error) {
+        this.transactions = before.transactions
+        this.summaries = before.summaries
+        this.balances = before.balances
+        this.favorites = before.favorites
+        if (this.saveCount !== savesBefore) {
+          try {
+            await this.save()
+          } catch (saveError) {
+            console.error('❌ Could not roll back money transfer JSON files:', saveError)
+          }
+        }
+        throw error
+      }
+    }
+    const result = this.lock.then(unit, unit)
+    this.lock = result.catch(() => undefined)
+    return result
   }
 
   /**
@@ -101,8 +150,7 @@ export class MoneyTransferJsonRepository implements IMoneyTransferRepository {
    */
   private async ensureDataDir(): Promise<void> {
     try {
-      const dir = join(process.cwd(), 'public', 'data')
-      await fs.mkdir(dir, { recursive: true })
+      await fs.mkdir(this.dataDir, { recursive: true })
     } catch (error) {
       console.error('Failed to create data directory:', error)
     }
@@ -113,6 +161,7 @@ export class MoneyTransferJsonRepository implements IMoneyTransferRepository {
    * Called after every write operation
    */
   private async save(): Promise<void> {
+    this.saveCount++
     try {
       await this.ensureDataDir()
 
@@ -197,7 +246,7 @@ export class MoneyTransferJsonRepository implements IMoneyTransferRepository {
     transaction: Omit<MoneyTransferTransaction, 'id' | 'createdAt' | 'updatedAt'>
   ): Promise<MoneyTransferTransaction> {
     // Generate unique ID
-    const id = `mts-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`
+    const id = newTransactionId()
 
     // Create new transaction with timestamps
     const newTransaction: MoneyTransferTransaction = {
@@ -208,7 +257,7 @@ export class MoneyTransferJsonRepository implements IMoneyTransferRepository {
     }
 
     // Validate
-    this.validateTransaction(newTransaction)
+    validateTransaction(newTransaction)
 
     // Add to in-memory data
     this.transactions.push(newTransaction)
@@ -242,7 +291,7 @@ export class MoneyTransferJsonRepository implements IMoneyTransferRepository {
     } as MoneyTransferTransaction
 
     // Validate
-    this.validateTransaction(updated)
+    validateTransaction(updated)
 
     // Update in-memory data
     this.transactions[index] = updated
@@ -277,17 +326,7 @@ export class MoneyTransferJsonRepository implements IMoneyTransferRepository {
     id: string,
     updates: Partial<MoneyTransferTransaction>
   ): Promise<MoneyTransferTransaction> {
-    const transaction = await this.getTransaction(id)
-
-    if (transaction.status !== 'draft') {
-      throw new Error('Only draft transactions can be completed')
-    }
-
-    return this.updateTransaction(id, {
-      ...updates,
-      status: 'completed',
-      completedAt: new Date().toISOString(),
-    })
+    return completeDraftTransactionFlow(this, id, updates)
   }
 
   /**
@@ -315,21 +354,7 @@ export class MoneyTransferJsonRepository implements IMoneyTransferRepository {
       throw new Error(`Summary for ${date} already exists`)
     }
 
-    const summary: MoneyTransferDailySummary = {
-      id: `mtsum-${date}`,
-      date,
-      step1: {
-        status: 'in_progress',
-        totalTransactions: 0,
-        completedTransactions: 0,
-        draftTransactions: 0,
-        totalAmount: 0,
-        totalCommission: 0,
-      },
-      workflowStatus: 'step1_in_progress',
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    }
+    const summary = newDailySummary(date)
 
     this.summaries.push(summary)
     await this.save()
@@ -384,16 +409,7 @@ export class MoneyTransferJsonRepository implements IMoneyTransferRepository {
    * WRITE: Initialize balance for a date
    */
   async initializeBalance(date: string): Promise<MoneyTransferBalance> {
-    const balance: MoneyTransferBalance = {
-      id: `mtbal-${date}`,
-      date,
-      bankAccount: 0,
-      transferCash: 0,
-      serviceFeeTransfer: 0,
-      serviceFeeCash: 0,
-      history: [],
-      updatedAt: new Date().toISOString(),
-    }
+    const balance = newBalance(date)
 
     this.balances.push(balance)
     await this.save()
@@ -440,17 +456,7 @@ export class MoneyTransferJsonRepository implements IMoneyTransferRepository {
     source: 'carryover' | 'manual',
     userId?: string
   ): Promise<MoneyTransferBalance> {
-    let balance = this.balances.find(b => b.date === date)
-    if (!balance) {
-      balance = await this.initializeBalance(date)
-    }
-    return this.updateBalance(date, {
-      bankAccount: Number(amount),
-      openingBalance: Number(amount),
-      openingBalanceSetAt: new Date().toISOString(),
-      openingBalanceSource: source,
-      openingBalanceSetBy: userId,
-    })
+    return setOpeningBalanceFlow(this, date, amount, source, userId)
   }
 
   /**
@@ -473,32 +479,7 @@ export class MoneyTransferJsonRepository implements IMoneyTransferRepository {
     userId: string,
     userName: string
   ): Promise<MoneyTransferDailySummary> {
-    // Get or create summary
-    let summary = await this.getDailySummary(date)
-    if (!summary) {
-      summary = await this.createDailySummary(date)
-    }
-
-    // Get transactions for this date
-    const transactions = await this.getTransactionsByDate(date)
-    const completed = transactions.filter(t => t.status === 'completed')
-
-    // Update summary
-    return this.updateDailySummary(date, {
-      step1: {
-        ...summary.step1,
-        status: 'completed',
-        completedAt: new Date().toISOString(),
-        completedBy: userId,
-        completedByName: userName,
-        totalTransactions: transactions.length,
-        completedTransactions: completed.length,
-        draftTransactions: transactions.filter(t => t.status === 'draft').length,
-        totalAmount: completed.reduce((sum, t) => sum + t.amount, 0),
-        totalCommission: completed.reduce((sum, t) => sum + (t.commission || 0), 0),
-      },
-      workflowStatus: 'step1_completed',
-    })
+    return completeStep1Flow(this, date, userId, userName)
   }
 
   /**
@@ -508,25 +489,7 @@ export class MoneyTransferJsonRepository implements IMoneyTransferRepository {
     date: string,
     step2Data: MoneyTransferDailySummary['step2']
   ): Promise<MoneyTransferDailySummary> {
-    const summary = await this.getDailySummary(date)
-    if (!summary) {
-      throw new Error(`Summary for ${date} not found`)
-    }
-
-    return this.updateDailySummary(date, {
-      step2: {
-        status: 'completed',
-        completedAt: step2Data?.completedAt,
-        completedBy: step2Data?.completedBy,
-        completedByName: step2Data?.completedByName,
-        expectedCash: step2Data?.expectedCash ?? { transferWithdrawal: 0, serviceFee: 0, total: 0 },
-        actualCash: step2Data?.actualCash ?? { transferWithdrawal: 0, serviceFee: 0, total: 0 },
-        differences: step2Data?.differences ?? { transferWithdrawal: 0, serviceFee: 0, total: 0 },
-        verificationNotes: step2Data?.verificationNotes,
-        hasDiscrepancies: step2Data?.hasDiscrepancies ?? false,
-      },
-      workflowStatus: 'step2_completed',
-    })
+    return completeStep2Flow(this, date, step2Data)
   }
 
   /**
@@ -540,21 +503,7 @@ export class MoneyTransferJsonRepository implements IMoneyTransferRepository {
     date: string,
     data: { notes: string; requestedBy: string }
   ): Promise<MoneyTransferDailySummary> {
-    const summary = await this.getDailySummary(date)
-    if (!summary) {
-      throw new Error(`Summary for ${date} not found`)
-    }
-
-    return this.updateDailySummary(date, {
-      workflowStatus: 'needs_correction',
-      needsCorrectionFrom: summary.workflowStatus,
-      correctionNotes: data.notes,
-      correctionRequestedAt: new Date().toISOString(),
-      correctionRequestedBy: data.requestedBy,
-      step2: undefined,
-      auditorVerification: undefined,
-      ownerApproval: undefined,
-    })
+    return requestCorrectionFlow(this, date, data)
   }
 
   /**
@@ -602,7 +551,7 @@ export class MoneyTransferJsonRepository implements IMoneyTransferRepository {
 
     const newFav: FavoriteTransfer = {
       ...data,
-      id: `fav-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
+      id: newFavoriteId(),
       createdAt: new Date().toISOString(),
     }
     this.favorites.push(newFav)
@@ -634,21 +583,6 @@ export class MoneyTransferJsonRepository implements IMoneyTransferRepository {
 
   // ─────────────────────────────────────────────────────────────────────────────
 
-  /**
-   * Validate transaction data
-   * Throws error if data is invalid
-   */
-  private validateTransaction(transaction: MoneyTransferTransaction): void {
-    if (!transaction.date) throw new Error('Date is required')
-    if (!transaction.datetime) throw new Error('DateTime is required')
-    if (!transaction.transactionType)
-      throw new Error('Transaction type is required (transfer, withdrawal, owner_deposit)')
-    if (transaction.amount < 0) throw new Error('Amount cannot be negative')
-    if ((transaction.commission || 0) < 0) throw new Error('Commission cannot be negative')
-    if (!transaction.balanceImpact) throw new Error('Balance impact snapshot is required')
-    if (!transaction.recordedBy) throw new Error('Recorded by user ID is required')
-    if (!transaction.recordedByName) throw new Error('Recorded by user name is required')
-  }
 }
 
 /**
