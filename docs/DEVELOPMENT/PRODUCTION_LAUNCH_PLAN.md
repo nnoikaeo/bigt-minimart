@@ -1,6 +1,6 @@
 # Production Launch Plan — API server + Firestore
 
-**Status**: 🔄 In progress — D1–D6 decided (Owner, Nov 30, 2026). PR 1 in review; next: PR 2.
+**Status**: 🔄 In progress — D1–D6 decided (Owner, Nov 30, 2026). PR 1 merged (#184); next: PR 2.
 **Created**: Nov 30, 2026, after release #181
 **Related**: [DEPLOYMENT.md](./DEPLOYMENT.md) · [CI_CD.md](./CI_CD.md) · [FIREBASE.md](../TECHNICAL/FIREBASE.md) · [server/repositories/README.md](../../server/repositories/README.md)
 
@@ -60,7 +60,7 @@ Two more problems become real once the server runs on the internet:
 
 ## 4. Plan (one PR each, in order; JSON stays the default until PR 6)
 
-### PR 1 — Repository factory + Access Control on Firestore — 🔄 in review (Nov 30, 2026)
+### PR 1 — Repository factory + Access Control on Firestore — ✅ merged #184 (Nov 30, 2026)
 - Add `server/utils/repositories.ts`. It picks JSON or Firestore by `DATA_BACKEND`: `json` by default, `firestore` on deployed environments.
 - Routes call `getMoneyTransferRepository()` and the other getters instead of importing singletons. This is a mechanical change with no behaviour change.
 - Firestore repos use **`firebase-admin`** (`adminDb`). The server is trusted, and security rules do not apply to the Admin SDK.
