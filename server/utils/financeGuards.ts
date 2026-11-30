@@ -6,6 +6,8 @@
  *           manager, assistant_manager, owner (owner covers days the managers are off);
  *           audit (incl. Auditor send-back): auditor; approve (incl. Owner send-back): owner
  *   Day status — see DAY_STATUS_RULES; anything else → 409 with a Thai message
+ *   (Owner, 30 Nov 2026: the opening balance follows the transaction rule, incl. needs_correction;
+ *   Step 1 also accepts a day with no summary — old data has days with transactions but no summary)
  */
 import { ROLES, type RoleId } from '~/types/permissions'
 import { WORKFLOW_STATUS_MAP, type UnifiedWorkflowStatus } from '~/types/shared-workflow'
