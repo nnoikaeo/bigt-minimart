@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { requireServerRole } from '~/server/utils/serverAuth'
 import { FINANCE_ROLES, assertDayStatus } from '~/server/utils/financeGuards'
-import { billPaymentJsonRepository } from '~/server/repositories/bill-payment-json.repository'
+import { getBillPaymentRepository } from '~/server/utils/repositories'
 
 const schema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
@@ -15,17 +15,17 @@ const schema = z.object({
 export default defineEventHandler(async (event) => {
   const authUser = await requireServerRole(event, FINANCE_ROLES.manager)
   try {
-    await billPaymentJsonRepository.init()
+    await getBillPaymentRepository().init()
 
     const body = await readBody(event)
     const { date, amount, source } = schema.parse(body)
-    assertDayStatus('record', (await billPaymentJsonRepository.getDailySummary(date))?.workflowStatus)
+    assertDayStatus('record', (await getBillPaymentRepository().getDailySummary(date))?.workflowStatus)
 
-    const balance = await billPaymentJsonRepository.setOpeningBalance(date, amount, source, authUser.uid)
+    const balance = await getBillPaymentRepository().setOpeningBalance(date, amount, source, authUser.uid)
 
     // The day's summary starts with real work (opening balance / first transaction), not on page view
-    if (!(await billPaymentJsonRepository.getDailySummary(date))) {
-      await billPaymentJsonRepository.createDailySummary(date)
+    if (!(await getBillPaymentRepository().getDailySummary(date))) {
+      await getBillPaymentRepository().createDailySummary(date)
     }
 
     return { success: true, data: balance }

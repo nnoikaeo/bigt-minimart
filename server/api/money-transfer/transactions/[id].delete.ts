@@ -1,4 +1,4 @@
-import { moneyTransferJsonRepository } from '~/server/repositories/money-transfer-json.repository'
+import { getMoneyTransferRepository } from '~/server/utils/repositories'
 import { requireServerRole } from '~/server/utils/serverAuth'
 import { FINANCE_ROLES, assertDayStatus } from '~/server/utils/financeGuards'
 
@@ -17,10 +17,10 @@ export default defineEventHandler(async (event) => {
   }
 
   try {
-    await moneyTransferJsonRepository.init()
+    await getMoneyTransferRepository().init()
 
-    const transaction = await moneyTransferJsonRepository.getTransaction(id)
-    assertDayStatus('record', (await moneyTransferJsonRepository.getDailySummary(transaction.date))?.workflowStatus)
+    const transaction = await getMoneyTransferRepository().getTransaction(id)
+    assertDayStatus('record', (await getMoneyTransferRepository().getDailySummary(transaction.date))?.workflowStatus)
 
     if (transaction.status !== 'draft') {
       throw createError({
@@ -29,7 +29,7 @@ export default defineEventHandler(async (event) => {
       })
     }
 
-    await moneyTransferJsonRepository.deleteTransaction(id)
+    await getMoneyTransferRepository().deleteTransaction(id)
     console.log(`[DELETE /api/money-transfer/transactions/${id}] Deleted successfully`)
 
     return { success: true, message: 'Transaction deleted successfully' }

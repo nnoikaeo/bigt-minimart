@@ -1,4 +1,4 @@
-import { moneyTransferJsonRepository } from '~/server/repositories/money-transfer-json.repository'
+import { getMoneyTransferRepository } from '~/server/utils/repositories'
 import { requireServerRole } from '~/server/utils/serverAuth'
 import { FINANCE_ROLES } from '~/server/utils/financeGuards'
 import type { FavoriteTransfer } from '~/types/repositories'
@@ -23,7 +23,7 @@ export default defineEventHandler(async (event) => {
       throw createError({ statusCode: 400, statusMessage: 'identifier is required' })
     }
 
-    const repo = moneyTransferJsonRepository
+    const repo = getMoneyTransferRepository()
     const tabItems = await repo.getFavoritesByTab(tab as 1 | 2 | 3 | 4 | 5)
     const nextOrder = tabItems.length + 1
 

@@ -1,4 +1,4 @@
-import { moneyTransferJsonRepository } from '~/server/repositories/money-transfer-json.repository'
+import { getMoneyTransferRepository } from '~/server/utils/repositories'
 import { requireServerRole } from '~/server/utils/serverAuth'
 import { FINANCE_ROLES, assertDayStatus } from '~/server/utils/financeGuards'
 
@@ -18,7 +18,7 @@ export default defineEventHandler(async (event) => {
   const authUser = await requireServerRole(event, FINANCE_ROLES.manager)
   try {
     // Initialize repository
-    await moneyTransferJsonRepository.init()
+    await getMoneyTransferRepository().init()
 
     // Get date from route params
     const date = event.context.params?.date
@@ -37,15 +37,15 @@ export default defineEventHandler(async (event) => {
     const userName = authUser.name ?? 'Manager'
 
     // Get or create summary
-    let summary = await moneyTransferJsonRepository.getDailySummary(date)
+    let summary = await getMoneyTransferRepository().getDailySummary(date)
     assertDayStatus('step1', summary?.workflowStatus)
 
     if (!summary) {
-      summary = await moneyTransferJsonRepository.createDailySummary(date)
+      summary = await getMoneyTransferRepository().createDailySummary(date)
     }
 
     // Get all transactions for the date
-    const transactions = await moneyTransferJsonRepository.getTransactionsByDate(date)
+    const transactions = await getMoneyTransferRepository().getTransactionsByDate(date)
     const completed = transactions.filter(t => t.status === 'completed')
     const drafts = transactions.filter(t => t.status === 'draft')
 
@@ -55,10 +55,10 @@ export default defineEventHandler(async (event) => {
     )
 
     // Get final balance snapshot
-    const finalBalance = await moneyTransferJsonRepository.getCurrentBalance(date)
+    const finalBalance = await getMoneyTransferRepository().getCurrentBalance(date)
 
     // Complete Step 1
-    const updatedSummary = await moneyTransferJsonRepository.updateDailySummary(date, {
+    const updatedSummary = await getMoneyTransferRepository().updateDailySummary(date, {
       step1: {
         status: 'completed',
         completedAt: new Date().toISOString(),

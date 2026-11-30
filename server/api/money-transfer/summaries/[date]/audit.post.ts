@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { requireServerRole } from '~/server/utils/serverAuth'
 import { FINANCE_ROLES, assertDayStatus } from '~/server/utils/financeGuards'
-import { moneyTransferJsonRepository } from '~/server/repositories/money-transfer-json.repository'
+import { getMoneyTransferRepository } from '~/server/utils/repositories'
 
 /**
  * POST /api/money-transfer/summaries/[date]/audit
@@ -51,7 +51,7 @@ export default defineEventHandler(async (event) => {
   const authUser = await requireServerRole(event, FINANCE_ROLES.auditor)
   try {
     // Initialize repository
-    await moneyTransferJsonRepository.init()
+    await getMoneyTransferRepository().init()
 
     // Get date from route params
     const date = event.context.params?.date
@@ -72,7 +72,7 @@ export default defineEventHandler(async (event) => {
     console.log('[POST /api/money-transfer/summaries/[date]/audit] Validated data:', validated)
 
     // Get summary
-    const summary = await moneyTransferJsonRepository.getDailySummary(date)
+    const summary = await getMoneyTransferRepository().getDailySummary(date)
 
     if (!summary) {
       throw createError({
@@ -98,7 +98,7 @@ export default defineEventHandler(async (event) => {
     }
 
     // Get all completed transactions for audit reference
-    const transactions = await moneyTransferJsonRepository.getTransactionsByDate(date)
+    const transactions = await getMoneyTransferRepository().getTransactionsByDate(date)
     const completed = transactions.filter(t => t.status === 'completed')
 
     console.log(
@@ -117,7 +117,7 @@ export default defineEventHandler(async (event) => {
 
     // Send back to Manager (same as BP): keep Step 1, clear Step 2 + audit
     if (newWorkflowStatus === 'needs_correction') {
-      const correctedSummary = await moneyTransferJsonRepository.requestCorrection(date, {
+      const correctedSummary = await getMoneyTransferRepository().requestCorrection(date, {
         notes: validated.issuesFound || validated.auditNotes || '',
         requestedBy: authUser.uid,
       })
@@ -153,7 +153,7 @@ export default defineEventHandler(async (event) => {
     }
 
     // Update summary with auditor verification data
-    const updatedSummary = await moneyTransferJsonRepository.updateDailySummary(date, updatePayload)
+    const updatedSummary = await getMoneyTransferRepository().updateDailySummary(date, updatePayload)
 
     console.log(`[POST /api/money-transfer/summaries/[date]/audit] Completed audit for ${date}`)
 

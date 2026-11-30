@@ -1,16 +1,16 @@
-import { billPaymentJsonRepository } from '~/server/repositories/bill-payment-json.repository'
+import { getBillPaymentRepository } from '~/server/utils/repositories'
 
 /**
  * GET /api/bill-payment/balances/[date]
  */
 export default defineEventHandler(async (event) => {
   try {
-    await billPaymentJsonRepository.init()
+    await getBillPaymentRepository().init()
 
     const date = event.context.params?.date
     if (!date) throw createError({ statusCode: 400, message: 'Date required' })
 
-    const balance = await billPaymentJsonRepository.getCurrentBalance(date)
+    const balance = await getBillPaymentRepository().getCurrentBalance(date)
 
     return { success: true, data: balance }
   } catch (error: any) {

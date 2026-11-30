@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { billPaymentJsonRepository } from '~/server/repositories/bill-payment-json.repository'
+import { getBillPaymentRepository } from '~/server/utils/repositories'
 import { requireServerRole } from '~/server/utils/serverAuth'
 import { FINANCE_ROLES, assertDayStatus } from '~/server/utils/financeGuards'
 
@@ -36,7 +36,7 @@ const schema = z.object({
 export default defineEventHandler(async (event) => {
   const authUser = await requireServerRole(event, FINANCE_ROLES.auditor)
   try {
-    await billPaymentJsonRepository.init()
+    await getBillPaymentRepository().init()
 
     const date = event.context.params?.date
     if (!date) throw createError({ statusCode: 400, message: 'Date required' })
@@ -44,14 +44,14 @@ export default defineEventHandler(async (event) => {
     const body = await readBody(event)
     const validated = schema.parse(body)
 
-    const summary = await billPaymentJsonRepository.getDailySummary(date)
+    const summary = await getBillPaymentRepository().getDailySummary(date)
     if (!summary) throw createError({ statusCode: 404, message: `No summary for ${date}` })
     assertDayStatus('audit', summary.workflowStatus)
     if (!summary.step2CompletedAt) {
       throw createError({ statusCode: 400, message: 'Step 2 must be completed before audit' })
     }
 
-    const updatedSummary = await billPaymentJsonRepository.submitAudit(date, {
+    const updatedSummary = await getBillPaymentRepository().submitAudit(date, {
       ...validated,
       auditedBy: authUser.uid,
       auditedByName: authUser.name ?? 'Auditor',

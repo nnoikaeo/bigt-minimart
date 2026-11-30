@@ -4,7 +4,7 @@
  */
 
 import { z } from 'zod'
-import { AccessControlJsonRepository } from '~/server/repositories/access-control-json.repository'
+import { getAccessControlRepository } from '~/server/utils/repositories'
 
 // Validation schema for updating a user
 const updateUserSchema = z.object({
@@ -48,7 +48,7 @@ export default defineEventHandler(async (event) => {
       }
     }
 
-    const repository = new AccessControlJsonRepository()
+    const repository = getAccessControlRepository()
 
     // Check if user exists
     const existingUser = await repository.getUserById(userId)

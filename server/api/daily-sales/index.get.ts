@@ -10,16 +10,16 @@
  * 
  * Response: DailySalesEntry[]
  */
-import { salesJsonRepository } from '~/server/repositories/sales-json.repository'
+import { getSalesRepository } from '~/server/utils/repositories'
 
 export default defineEventHandler(async (event) => {
   try {
     // Initialize repository
-    await salesJsonRepository.init()
+    await getSalesRepository().init()
 
     // Get query parameters for filtering
     const query = getQuery(event)
-    let entries = await salesJsonRepository.getAll()
+    let entries = await getSalesRepository().getAll()
 
     // Apply filters if provided
     const dateFrom = query.dateFrom ? String(query.dateFrom) : null

@@ -3,7 +3,7 @@
  * Fetch permissions for a specific role
  */
 
-import { AccessControlJsonRepository } from '~/server/repositories/access-control-json.repository'
+import { getAccessControlRepository } from '~/server/utils/repositories'
 
 export default defineEventHandler(async (event) => {
   try {
@@ -16,7 +16,7 @@ export default defineEventHandler(async (event) => {
       }
     }
 
-    const repository = new AccessControlJsonRepository()
+    const repository = getAccessControlRepository()
 
     // Check if role exists
     const existingRole = await repository.getRoleById(roleId)

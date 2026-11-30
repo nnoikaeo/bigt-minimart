@@ -1,4 +1,4 @@
-import { moneyTransferJsonRepository } from '~/server/repositories/money-transfer-json.repository'
+import { getMoneyTransferRepository } from '~/server/utils/repositories'
 
 /**
  * GET /api/money-transfer/summaries
@@ -10,9 +10,9 @@ import { moneyTransferJsonRepository } from '~/server/repositories/money-transfe
  */
 export default defineEventHandler(async () => {
   try {
-    await moneyTransferJsonRepository.init()
+    await getMoneyTransferRepository().init()
 
-    const summaries = await moneyTransferJsonRepository.getAllSummaries()
+    const summaries = await getMoneyTransferRepository().getAllSummaries()
 
     return {
       success: true,

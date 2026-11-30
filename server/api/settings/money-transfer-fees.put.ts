@@ -9,12 +9,8 @@
  * Response:
  *   { success: boolean, data: MoneyTransferFeeConfig }
  */
-import { promises as fs } from 'fs'
-import { join } from 'path'
 import { z } from 'zod'
-
-const DATA_DIR  = join(process.cwd(), 'public', 'data')
-const DATA_FILE = join(DATA_DIR, 'money-transfer-fee-config.json')
+import { getSettingsRepository } from '~/server/utils/repositories'
 
 const tierSchema = z.object({
   id:        z.number().int().positive(),
@@ -40,11 +36,9 @@ export default defineEventHandler(async (event) => {
       updatedBy,
     }
 
-    // Ensure directory exists
-    await fs.mkdir(DATA_DIR, { recursive: true })
-    await fs.writeFile(DATA_FILE, JSON.stringify(config, null, 2), 'utf-8')
+    const data = await getSettingsRepository().saveMoneyTransferFees(config)
 
-    return { success: true, data: config }
+    return { success: true, data }
   } catch (error: any) {
     if (error instanceof z.ZodError) {
       throw createError({ statusCode: 400, message: 'ข้อมูลไม่ถูกต้อง', data: error.issues })

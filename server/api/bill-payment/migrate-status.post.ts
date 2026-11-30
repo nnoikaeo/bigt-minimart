@@ -1,4 +1,4 @@
-import { billPaymentJsonRepository } from '~/server/repositories/bill-payment-json.repository'
+import { getBillPaymentRepository } from '~/server/utils/repositories'
 import { requireServerRole } from '~/server/utils/serverAuth'
 import { FINANCE_ROLES } from '~/server/utils/financeGuards'
 
@@ -18,9 +18,9 @@ import { FINANCE_ROLES } from '~/server/utils/financeGuards'
 export default defineEventHandler(async (event) => {
   await requireServerRole(event, FINANCE_ROLES.owner)
   try {
-    await billPaymentJsonRepository.init()
+    await getBillPaymentRepository().init()
 
-    const allTxns = await billPaymentJsonRepository.getTransactionsByDateRange('2000-01-01', '2099-12-31')
+    const allTxns = await getBillPaymentRepository().getTransactionsByDateRange('2000-01-01', '2099-12-31')
 
     let migratedCount = 0
     let skippedCount = 0
@@ -29,16 +29,16 @@ export default defineEventHandler(async (event) => {
       const legacyStatus = txn.status as string
 
       if (legacyStatus === 'success') {
-        await billPaymentJsonRepository.updateTransaction(txn.id, { status: 'completed' })
+        await getBillPaymentRepository().updateTransaction(txn.id, { status: 'completed' })
         migratedCount++
       } else if (legacyStatus === 'failed') {
-        await billPaymentJsonRepository.updateTransaction(txn.id, { status: 'cancelled' })
+        await getBillPaymentRepository().updateTransaction(txn.id, { status: 'cancelled' })
         migratedCount++
       } else if (['completed', 'draft', 'on_hold', 'cancelled'].includes(legacyStatus)) {
         skippedCount++
       } else {
         // Unknown status — default to cancelled and note it
-        await billPaymentJsonRepository.updateTransaction(txn.id, {
+        await getBillPaymentRepository().updateTransaction(txn.id, {
           status: 'cancelled',
           statusNote: `Migrated from unknown status: ${legacyStatus}`,
         })

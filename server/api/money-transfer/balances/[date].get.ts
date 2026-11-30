@@ -1,4 +1,4 @@
-import { moneyTransferJsonRepository } from '~/server/repositories/money-transfer-json.repository'
+import { getMoneyTransferRepository } from '~/server/utils/repositories'
 
 /**
  * GET /api/money-transfer/balances/[date]
@@ -11,14 +11,14 @@ import { moneyTransferJsonRepository } from '~/server/repositories/money-transfe
  */
 export default defineEventHandler(async (event) => {
   try {
-    await moneyTransferJsonRepository.init()
+    await getMoneyTransferRepository().init()
 
     const date = event.context.params?.date
     if (!date) {
       throw createError({ statusCode: 400, message: 'Date is required in format YYYY-MM-DD' })
     }
 
-    const balance = await moneyTransferJsonRepository.getCurrentBalance(date)
+    const balance = await getMoneyTransferRepository().getCurrentBalance(date)
 
     return { success: true, data: balance }
   } catch (error: any) {

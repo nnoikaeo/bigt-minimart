@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { billPaymentJsonRepository } from '~/server/repositories/bill-payment-json.repository'
+import { getBillPaymentRepository } from '~/server/utils/repositories'
 import { requireServerRole } from '~/server/utils/serverAuth'
 import { FINANCE_ROLES, assertDayStatus } from '~/server/utils/financeGuards'
 
@@ -15,7 +15,7 @@ const schema = z.object({
 export default defineEventHandler(async (event) => {
   const authUser = await requireServerRole(event, FINANCE_ROLES.owner)
   try {
-    await billPaymentJsonRepository.init()
+    await getBillPaymentRepository().init()
 
     const date = event.context.params?.date
     if (!date) throw createError({ statusCode: 400, message: 'Date required' })
@@ -23,11 +23,11 @@ export default defineEventHandler(async (event) => {
     const body = await readBody(event)
     const validated = schema.parse(body)
 
-    const summary = await billPaymentJsonRepository.getDailySummary(date)
+    const summary = await getBillPaymentRepository().getDailySummary(date)
     if (!summary) throw createError({ statusCode: 404, message: `No summary for ${date}` })
     assertDayStatus('approve', summary.workflowStatus)
 
-    const updatedSummary = await billPaymentJsonRepository.submitOwnerApproval(date, {
+    const updatedSummary = await getBillPaymentRepository().submitOwnerApproval(date, {
       ...validated,
       approvedBy: authUser.uid,
       approvedByName: authUser.name ?? 'Owner',

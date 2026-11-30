@@ -1,4 +1,4 @@
-import { moneyTransferJsonRepository } from '~/server/repositories/money-transfer-json.repository'
+import { getMoneyTransferRepository } from '~/server/utils/repositories'
 import { requireServerRole } from '~/server/utils/serverAuth'
 import { FINANCE_ROLES } from '~/server/utils/financeGuards'
 
@@ -8,7 +8,7 @@ export default defineEventHandler(async (event) => {
     const id = getRouterParam(event, 'id')
     if (!id) throw createError({ statusCode: 400, statusMessage: 'id is required' })
 
-    const repo = moneyTransferJsonRepository
+    const repo = getMoneyTransferRepository()
     await repo.deleteFavorite(id)
     return { success: true }
   } catch (error: any) {

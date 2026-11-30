@@ -10,10 +10,8 @@ const { verifyIdToken, getUserById } = vi.hoisted(() => ({
 vi.mock('~/server/utils/firebase-admin', () => ({
   adminAuth: { verifyIdToken },
 }))
-vi.mock('~/server/repositories/access-control-json.repository', () => ({
-  AccessControlJsonRepository: class {
-    getUserById = getUserById
-  },
+vi.mock('~/server/utils/repositories', () => ({
+  getAccessControlRepository: () => ({ getUserById }),
 }))
 
 vi.stubGlobal('getRequestHeader', (event, name) => event.headers[name])

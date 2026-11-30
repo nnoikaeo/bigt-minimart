@@ -1,8 +1,6 @@
 import type { H3Event } from 'h3'
-import { AccessControlJsonRepository } from '~/server/repositories/access-control-json.repository'
+import { getAccessControlRepository } from '~/server/utils/repositories'
 import type { RoleId } from '~/types/permissions'
-
-const usersRepository = new AccessControlJsonRepository()
 
 export interface ServerAuthUser {
   uid: string
@@ -38,12 +36,12 @@ async function loadAdminAuth(): Promise<any | null> {
   return _cached.adminAuth
 }
 
-// Firebase accounts have no display name, so the name stored on records comes from users.json
-// (users.json is also the source of roles).
-// undefined = users.json could not be read; null = the uid is not in users.json
+// Firebase accounts have no display name, so the name stored on records comes from the users
+// list (users.json, or Firestore `users` when DATA_BACKEND=firestore), which is also the source of roles.
+// undefined = the users list could not be read; null = the uid is not in it
 async function findUser(uid: string) {
   try {
-    return await usersRepository.getUserById(uid)
+    return await getAccessControlRepository().getUserById(uid)
   } catch (error) {
     console.warn('[serverAuth] Could not read users.json for', uid, error)
     return undefined

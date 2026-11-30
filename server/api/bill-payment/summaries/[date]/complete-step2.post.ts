@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { billPaymentJsonRepository } from '~/server/repositories/bill-payment-json.repository'
+import { getBillPaymentRepository } from '~/server/utils/repositories'
 import { requireServerRole } from '~/server/utils/serverAuth'
 import { FINANCE_ROLES, assertDayStatus } from '~/server/utils/financeGuards'
 
@@ -16,7 +16,7 @@ const schema = z.object({
 export default defineEventHandler(async (event) => {
   const authUser = await requireServerRole(event, FINANCE_ROLES.manager)
   try {
-    await billPaymentJsonRepository.init()
+    await getBillPaymentRepository().init()
 
     const date = event.context.params?.date
     if (!date) throw createError({ statusCode: 400, message: 'Date required' })
@@ -24,7 +24,7 @@ export default defineEventHandler(async (event) => {
     const body = await readBody(event)
     const validated = schema.parse(body)
 
-    const summary = await billPaymentJsonRepository.getDailySummary(date)
+    const summary = await getBillPaymentRepository().getDailySummary(date)
     if (!summary) throw createError({ statusCode: 404, message: `No summary for ${date}` })
     assertDayStatus('step2', summary.workflowStatus)
     if (!summary.step1CompletedAt) {
@@ -32,7 +32,7 @@ export default defineEventHandler(async (event) => {
     }
 
     // Calculate expected from transactions
-    const txns = await billPaymentJsonRepository.getTransactionsByDate(date)
+    const txns = await getBillPaymentRepository().getTransactionsByDate(date)
     const completedTxns = txns.filter(t => t.status === 'completed')
     const expectedBillPaymentCash = completedTxns
       .filter(t => t.transactionType === 'bill_payment')
@@ -44,7 +44,7 @@ export default defineEventHandler(async (event) => {
       validated.step2ActualServiceFeeCash !== expectedServiceFeeCash
 
     const now = new Date().toISOString()
-    const updatedSummary = await billPaymentJsonRepository.updateDailySummary(date, {
+    const updatedSummary = await getBillPaymentRepository().updateDailySummary(date, {
       workflowStatus: hasDiscrepancies ? 'step2_completed_with_notes' : 'step2_completed',
       step2CompletedAt: now,
       step2CompletedBy: authUser.uid,

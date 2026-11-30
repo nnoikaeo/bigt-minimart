@@ -1,4 +1,4 @@
-import { billPaymentJsonRepository } from '~/server/repositories/bill-payment-json.repository'
+import { getBillPaymentRepository } from '~/server/utils/repositories'
 import { requireServerRole } from '~/server/utils/serverAuth'
 import { FINANCE_ROLES, assertDayStatus } from '~/server/utils/financeGuards'
 
@@ -10,20 +10,20 @@ import { FINANCE_ROLES, assertDayStatus } from '~/server/utils/financeGuards'
 export default defineEventHandler(async (event) => {
   await requireServerRole(event, FINANCE_ROLES.manager)
   try {
-    await billPaymentJsonRepository.init()
+    await getBillPaymentRepository().init()
 
     const id = event.context.params?.id
     if (!id) throw createError({ statusCode: 400, message: 'Transaction ID required' })
 
-    const txn = await billPaymentJsonRepository.getTransaction(id)
-    assertDayStatus('record', (await billPaymentJsonRepository.getDailySummary(txn.date))?.workflowStatus)
+    const txn = await getBillPaymentRepository().getTransaction(id)
+    assertDayStatus('record', (await getBillPaymentRepository().getDailySummary(txn.date))?.workflowStatus)
     if (txn.status !== 'draft') {
       throw createError({ statusCode: 400, message: `Cannot complete transaction with status '${txn.status}' — only 'draft' transactions can be completed` })
     }
 
     // bill_payment is paid from the bank account
     if (txn.transactionType === 'bill_payment') {
-      const balance = await billPaymentJsonRepository.getCurrentBalance(txn.date)
+      const balance = await getBillPaymentRepository().getCurrentBalance(txn.date)
       const available = balance.bankAccount ?? 0
       if (available < txn.amount) {
         throw createError({
@@ -34,7 +34,7 @@ export default defineEventHandler(async (event) => {
       }
     }
 
-    const updated = await billPaymentJsonRepository.updateTransaction(id, {
+    const updated = await getBillPaymentRepository().updateTransaction(id, {
       status: 'completed',
       draftReason: undefined,
       statusNote: undefined,

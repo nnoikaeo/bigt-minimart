@@ -12,7 +12,7 @@ The design below was written before implementation. What was actually built:
 
 | Design (this doc) | Actual implementation |
 |-------------------|-----------------------|
-| Firestore `role_permissions` collection | JSON files: `public/data/roles.json`, `permissions.json`, `role-permissions.json`, `users.json`, `sidebar-menu.json` via `server/repositories/access-control-json.repository.ts` |
+| Firestore `role_permissions` collection | JSON files: `public/data/roles.json`, `permissions.json`, `role-permissions.json`, `users.json`, `sidebar-menu.json` via `getAccessControlRepository()` (`server/utils/repositories.ts`): `access-control-json.repository.ts` by default, or `access-control-firestore.repository.ts` (collections `users`, `roles`, `permissions`, `rolePermissions`, `sidebarMenu`) when `DATA_BACKEND=firestore` |
 | `GET/PUT /api/role-permissions[/:role]` | `GET /api/access-control/roles`, `GET/PUT /api/access-control/roles/:id/permissions`, `GET /api/access-control/permissions`, `/api/access-control/users[/:id]` — see [API_ENDPOINTS.md](./API_ENDPOINTS.md) |
 | `/admin/roles.vue` admin UI | `/admin/access-control` (full UI); `/admin/roles` is a placeholder page |
 | `middleware/role-based-access.ts` | `middleware/auth.ts` (authentication + loads access-control data); sidebar filtered via `GET /api/sidebar/menu` |

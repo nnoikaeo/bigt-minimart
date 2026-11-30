@@ -1,4 +1,4 @@
-import { moneyTransferJsonRepository } from '~/server/repositories/money-transfer-json.repository'
+import { getMoneyTransferRepository } from '~/server/utils/repositories'
 import { requireServerRole } from '~/server/utils/serverAuth'
 import { FINANCE_ROLES, assertDayStatus } from '~/server/utils/financeGuards'
 import { todayISO } from '~/utils/date'
@@ -15,7 +15,7 @@ import { todayISO } from '~/utils/date'
 export default defineEventHandler(async (event) => {
   const authUser = await requireServerRole(event, FINANCE_ROLES.manager)
   try {
-    await moneyTransferJsonRepository.init()
+    await getMoneyTransferRepository().init()
 
     const body = await readBody(event)
     const { amount, source } = body
@@ -28,15 +28,15 @@ export default defineEventHandler(async (event) => {
       throw createError({ statusCode: 400, message: "source ต้องเป็น 'carryover' หรือ 'manual'" })
     }
 
-    assertDayStatus('record', (await moneyTransferJsonRepository.getDailySummary(date))?.workflowStatus)
+    assertDayStatus('record', (await getMoneyTransferRepository().getDailySummary(date))?.workflowStatus)
 
     console.log(`[POST /api/money-transfer/balances/opening] date=${date}, amount=${amount}, source=${source}`)
 
-    const balance = await moneyTransferJsonRepository.setOpeningBalance(date, amount, source, authUser.uid)
+    const balance = await getMoneyTransferRepository().setOpeningBalance(date, amount, source, authUser.uid)
 
     // The day's summary starts with real work (opening balance / first transaction), not on page view
-    if (!(await moneyTransferJsonRepository.getDailySummary(date))) {
-      await moneyTransferJsonRepository.createDailySummary(date)
+    if (!(await getMoneyTransferRepository().getDailySummary(date))) {
+      await getMoneyTransferRepository().createDailySummary(date)
     }
 
     console.log(`[POST /api/money-transfer/balances/opening] Opening balance set:`, balance.bankAccount)

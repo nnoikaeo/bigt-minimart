@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { salesJsonRepository } from '~/server/repositories/sales-json.repository'
+import { getSalesRepository } from '~/server/utils/repositories'
 import type { DailySalesEntry } from '~/types/repositories'
 
 /**
@@ -68,7 +68,7 @@ export default defineEventHandler(async (event) => {
     console.log('[PUT /api/daily-sales/[id]] Using user ID:', userId)
 
     // Initialize repository
-    await salesJsonRepository.init()
+    await getSalesRepository().init()
 
     const body = await readBody(event)
     console.log('[PUT /api/daily-sales/[id]] Request body:', body)
@@ -76,7 +76,7 @@ export default defineEventHandler(async (event) => {
     const validatedData = updateDailySalesSchema.parse(body)
 
     // Get existing entry to verify it exists
-    const existingEntry = await salesJsonRepository.getById(id)
+    const existingEntry = await getSalesRepository().getById(id)
 
     if (!existingEntry) {
       throw createError({
@@ -158,7 +158,7 @@ export default defineEventHandler(async (event) => {
     }
 
     // Update via repository
-    const updatedEntry = await salesJsonRepository.update(id, updateData)
+    const updatedEntry = await getSalesRepository().update(id, updateData)
 
     console.log('[PUT /api/daily-sales/[id]] Updated entry from repository:', updatedEntry)
 

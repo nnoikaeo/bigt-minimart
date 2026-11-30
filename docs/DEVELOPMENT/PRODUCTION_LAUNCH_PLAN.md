@@ -1,6 +1,6 @@
 # Production Launch Plan — API server + Firestore
 
-**Status**: 📋 Approved — D1–D6 decided (Owner, Nov 30, 2026). Next: PR 1.
+**Status**: 🔄 In progress — D1–D6 decided (Owner, Nov 30, 2026). PR 1 in review; next: PR 2.
 **Created**: Nov 30, 2026, after release #181
 **Related**: [DEPLOYMENT.md](./DEPLOYMENT.md) · [CI_CD.md](./CI_CD.md) · [FIREBASE.md](../TECHNICAL/FIREBASE.md) · [server/repositories/README.md](../../server/repositories/README.md)
 
@@ -60,7 +60,7 @@ Two more problems become real once the server runs on the internet:
 
 ## 4. Plan (one PR each, in order; JSON stays the default until PR 6)
 
-### PR 1 — Repository factory + Access Control on Firestore
+### PR 1 — Repository factory + Access Control on Firestore — 🔄 in review (Nov 30, 2026)
 - Add `server/utils/repositories.ts`. It picks JSON or Firestore by `DATA_BACKEND`: `json` by default, `firestore` on deployed environments.
 - Routes call `getMoneyTransferRepository()` and the other getters instead of importing singletons. This is a mechanical change with no behaviour change.
 - Firestore repos use **`firebase-admin`** (`adminDb`). The server is trusted, and security rules do not apply to the Admin SDK.
@@ -72,6 +72,15 @@ Two more problems become real once the server runs on the internet:
   - shared contract tests run against both JSON and Firestore
   - Firestore runs on the emulator (`firebase emulators:exec`), which needs Java
   - the existing 535 tests still pass
+
+**As built** (details in `server/repositories/README.md`):
+- Getters: `getAccessControlRepository`, `getSettingsRepository`, `getMoneyTransferRepository`, `getBillPaymentRepository`, `getSalesRepository`. With `DATA_BACKEND=firestore`, MT / BP / Sales still return the JSON repos and log a warning once, until PR 2–4. An unknown `DATA_BACKEND` throws.
+- Settings: new `ISettingsRepository` (JSON + Firestore). The four `settings/*-fees` routes use it, and the defaults moved to `settings.repository.ts`.
+- Sidebar menu: one document, `sidebarMenu/main` = `{ menu }`. This keeps group and page order, and an update is one transaction.
+- `roles`, `permissions` and `users` keep the JSON order with a hidden `sortOrder` field. `seedAccessControl(db, data)` writes the JSON content into Firestore, and the PR 5 seed script can reuse it.
+- `getSidebarMenu` and `updatePageRequiredRoles` were added to `IAccessControlRepository`.
+- The Access Control JSON repo now imports `firebase-admin` lazily, so routes that load the factory work without a service account.
+- Contract tests: `tests/unit/server/accessControlRepository.contract.spec.ts`. `npm test` runs the JSON half. `npm run test:emulator` runs both halves (22 + 22). `tests/unit/server/repositoryFactory.spec.ts` covers the getters.
 
 ### PR 2 — Money Transfer on Firestore
 - Rewrite `money-transfer-firestore.repository.ts` on `firebase-admin` to match today's JSON repository.
@@ -100,6 +109,7 @@ Two more problems become real once the server runs on the internet:
 - **Fail closed.** When `NODE_ENV === 'production'` (or `DATA_BACKEND === 'firestore'`), auth must never use the dev bypass. A missing Admin SDK gives 503.
 - Require login on finance GET routes (D6). Extend the guard test to `*.get.ts`.
 - `firestore.rules`: deny all client access, because only the server reads and writes. `storage.rules` likewise if added.
+  - ⚠️ Found in PR 1: the client reads `users/{uid}` at login (`composables/useAuth.ts`: roles, `isActive`, display name). Before denying all, either allow a signed-in user to read only their own `users/{uid}`, or move that read to an API route.
 - Seed script `scripts/seed-firestore.ts`:
   - uses the Admin SDK and `--project`
   - imports the configuration files, plus test data when `--with-test-data` is given

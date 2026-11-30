@@ -6,37 +6,69 @@ Data access for the Nitro API is isolated behind repositories so the storage bac
 ## 📊 Data Flow
 
 ```
-Component → Pinia store → $fetch / $apiFetch → server/api/* route → Repository → storage
-                                                                        ├─ JSON:      public/data/*.json   (active)
-                                                                        └─ Firestore: Firebase (prepared)
+Component → Pinia store → $fetch / $apiFetch → server/api/* route → server/utils/repositories.ts → Repository → storage
+                                                                     (DATA_BACKEND)                 ├─ json:      public/data/*.json  (default)
+                                                                                                    └─ firestore: Firestore via firebase-admin
 ```
 
-Stores never import repositories directly — they call the API. Only `server/api/*` routes use repositories.
+Stores never import repositories directly — they call the API. Routes never import a repository
+either: they call a getter from **`server/utils/repositories.ts`** (production launch plan, PR 1).
+
+| Getter | `DATA_BACKEND=json` (default) | `DATA_BACKEND=firestore` |
+|--------|-------------------------------|--------------------------|
+| `getAccessControlRepository()` | `AccessControlJsonRepository` | `AccessControlFirestoreRepository` |
+| `getSettingsRepository()` | `SettingsJsonRepository` | `SettingsFirestoreRepository` |
+| `getMoneyTransferRepository()` | `moneyTransferJsonRepository` | JSON until PR 2 (warning logged once) |
+| `getBillPaymentRepository()` | `billPaymentJsonRepository` | JSON until PR 3 (warning logged once) |
+| `getSalesRepository()` | `salesJsonRepository` | JSON until PR 4 (warning logged once) |
+
+- An unknown `DATA_BACKEND` value throws (a typo never silently falls back to JSON).
+- The Admin SDK (`server/utils/firebase-admin.ts`) is imported only on the first Firestore call,
+  so JSON mode does not need it. The Access Control JSON repo also imports it lazily, only for
+  its best-effort sync in `updateUser`.
+- Firestore repositories use **`firebase-admin`**, never the client SDK: the server is trusted
+  and security rules do not apply to it.
 
 ## 📁 Repositories
 
-| Domain | Interface | JSON (active) | Firestore | Data files |
-|--------|-----------|---------------|-----------|------------|
-| Daily Sales | `ISalesRepository` (`types/repositories.ts`) | `sales-json.repository.ts` | `sales-firestore.repository.ts` (not wired) | `daily-sales.json` |
-| Money Transfer | `IMoneyTransferRepository` (`types/repositories.ts`) | `money-transfer-json.repository.ts` | `money-transfer-firestore.repository.ts` (not wired) | `money-transfer-{transactions,balances,summaries,favorites,fee-config}.json` |
-| Bill Payment | — (class only) | `bill-payment-json.repository.ts` | — | `bill-payment-{transactions,balances,summaries,favorites,fee-config}.json` |
-| Access Control | `IAccessControlRepository` (`access-control.repository.ts`) | `access-control-json.repository.ts` | — | `roles.json`, `permissions.json`, `role-permissions.json`, `users.json`, `sidebar-menu.json` |
+| Domain | Interface | JSON | Firestore | Data |
+|--------|-----------|------|-----------|------|
+| Daily Sales | `ISalesRepository` (`types/repositories.ts`) | `sales-json.repository.ts` | `sales-firestore.repository.ts` (client SDK, not wired — PR 4) | `daily-sales.json` |
+| Money Transfer | `IMoneyTransferRepository` (`types/repositories.ts`) | `money-transfer-json.repository.ts` | `money-transfer-firestore.repository.ts` (client SDK, outdated, not wired — PR 2) | `money-transfer-{transactions,balances,summaries,favorites}.json` |
+| Bill Payment | — (class only) | `bill-payment-json.repository.ts` | — (PR 3) | `bill-payment-{transactions,balances,summaries,favorites}.json` |
+| Access Control | `IAccessControlRepository` (`access-control.repository.ts`) | `access-control-json.repository.ts` | `access-control-firestore.repository.ts` | JSON: `users.json`, `roles.json`, `permissions.json`, `role-permissions.json`, `sidebar-menu.json` · Firestore: `users/{uid}`, `roles/{id}`, `permissions/{id}`, `rolePermissions/{roleId}`, `sidebarMenu/main` (`{ menu }`) |
+| Settings (fee configs) | `ISettingsRepository` (`settings.repository.ts`) | `settings-json.repository.ts` | `settings-firestore.repository.ts` | JSON: `{money-transfer,bill-payment}-fee-config.json` · Firestore: `settings/moneyTransferFees`, `settings/billPaymentFees` |
 
-Each JSON repository exports a singleton (e.g. `moneyTransferJsonRepository`); Firestore
-repositories export a factory (e.g. `createMoneyTransferFirestoreRepository(db)`).
+Firestore notes:
+- `roles`, `permissions` and `users` keep the JSON file order with a `sortOrder` field, which is
+  never returned. `seedAccessControl(db, data)` (`access-control-firestore.repository.ts`) writes
+  the JSON content with `sortOrder` = index; new users get `sortOrder` = creation time.
+- The client reads `users/{uid}` at login (`composables/useAuth.ts`), so the user document keeps
+  the same field names as `users.json`.
+- With no saved fee config, both Settings implementations return the defaults in
+  `settings.repository.ts`.
 
 ## 💾 Usage in an API route
 
 ```typescript
 // server/api/money-transfer/transactions/index.get.ts
-import { moneyTransferJsonRepository } from '~/server/repositories/money-transfer-json.repository'
+import { getMoneyTransferRepository } from '~/server/utils/repositories'
 
 export default defineEventHandler(async (event) => {
   const { date } = getQuery(event) as { date: string }
-  const transactions = await moneyTransferJsonRepository.getTransactionsByDate(date)
+  const transactions = await getMoneyTransferRepository().getTransactionsByDate(date)
   return { success: true, data: transactions, count: transactions.length }
 })
 ```
+
+## 🧪 Contract tests
+
+`tests/unit/server/*.contract.spec.ts` run the same cases against every implementation of a domain:
+
+- `npm test` — the JSON implementation (temp folder); the Firestore suite is skipped
+- `npm run test:emulator` — starts the Firestore emulator (`firebase-tools` 14.2.0 via npx, needs
+  Java 17), runs `vitest run contract` against JSON + Firestore, then stops the emulator.
+  The emulator project is `demo-bigt-minimart`, which never touches the real project.
 
 ## 🔁 Workflow send-back (`needs_correction`)
 
@@ -49,21 +81,20 @@ and the transactions, clears Step 2 / audit / owner decision and stores `correct
 | Money Transfer | `moneyTransferJsonRepository.requestCorrection(date, { notes, requestedBy })` — JSON repo only, not in `IMoneyTransferRepository` yet |
 | Bill Payment | `billPaymentJsonRepository.submitAudit` / `submitOwnerApproval` with outcome / decision `needs_correction` |
 
-## 🔥 Migrating to Firestore (future)
+## 🔥 Migrating to Firestore
 
-1. Implement the missing Firestore repositories (Bill Payment, Access Control) against the same interface;
-   add `requestCorrection` to `IMoneyTransferRepository` + the MT Firestore repo (clearing fields needs `FieldValue.delete()`)
-2. Add a Bill Payment interface (`IBillPaymentRepository`) so both implementations share a contract
-3. Write role-based `firestore.rules` for each collection
-4. Seed data: `POST /api/admin/seed-firestore` (development only)
-5. Switch the import in the API routes (or introduce a factory that picks JSON/Firestore by env)
+Plan and order: [PRODUCTION_LAUNCH_PLAN.md](../../docs/DEVELOPMENT/PRODUCTION_LAUNCH_PLAN.md).
+Done: factory + Access Control + Settings (PR 1). Next: Money Transfer (PR 2), Bill Payment (PR 3),
+Daily Sales + users/sidebar clean-up (PR 4). For each domain: Firestore repo on `firebase-admin`
+against the same interface, a contract test, then switch its getter in `server/utils/repositories.ts`.
 
 ## 🔐 Security
 
 - **JSON**: no built-in security — development only, not for production user data
-- **Firestore**: requires security rules + Firebase Auth
-- Mutating Bill Payment routes verify the Firebase ID token with `requireServerAuth(event)`
-  (`server/utils/serverAuth.ts`)
+- **Firestore**: accessed only by the server through the Admin SDK; client rules are tightened in PR 5
+- Money Transfer + Bill Payment write routes check the Firebase ID token and role with
+  `requireServerRole(event, roles)` (`server/utils/serverAuth.ts`); roles come from
+  `getAccessControlRepository()`
 
 ## 📚 Related Documentation
 
@@ -73,5 +104,5 @@ and the transactions, clears Step 2 / audit / owner decision and stores `correct
 
 ---
 
-**Last Updated**: Nov 21, 2026
-**Status**: JSON repositories active for all domains; Firestore migration not started
+**Last Updated**: Nov 30, 2026
+**Status**: Factory in place (JSON default); Access Control + Settings on Firestore; MT / BP / Sales on JSON

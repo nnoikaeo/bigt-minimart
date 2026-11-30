@@ -1,4 +1,4 @@
-import { moneyTransferJsonRepository } from '~/server/repositories/money-transfer-json.repository'
+import { getMoneyTransferRepository } from '~/server/utils/repositories'
 import { todayISO } from '~/utils/date'
 
 /**
@@ -11,14 +11,14 @@ import { todayISO } from '~/utils/date'
  */
 export default defineEventHandler(async (event) => {
   try {
-    await moneyTransferJsonRepository.init()
+    await getMoneyTransferRepository().init()
 
     const query = getQuery(event)
     const date = (query.date as string) || todayISO()
 
     console.log(`[GET /api/money-transfer/balances/previous] Fetching previous day balance for ${date}`)
 
-    const balance = await moneyTransferJsonRepository.getPreviousDayBalance(date)
+    const balance = await getMoneyTransferRepository().getPreviousDayBalance(date)
 
     console.log(`[GET /api/money-transfer/balances/previous] Result:`, balance ? balance.date : 'not found')
 

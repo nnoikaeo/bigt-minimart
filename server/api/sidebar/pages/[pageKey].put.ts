@@ -6,7 +6,7 @@
  * only Owner role can modify sidebar menu access control
  */
 
-import { AccessControlJsonRepository } from '~/server/repositories/access-control-json.repository'
+import { getAccessControlRepository } from '~/server/utils/repositories'
 
 export default defineEventHandler(async (event) => {
   try {
@@ -39,7 +39,7 @@ export default defineEventHandler(async (event) => {
       }
     }
 
-    const repository = new AccessControlJsonRepository()
+    const repository = getAccessControlRepository()
     await repository.updatePageRequiredRoles(pageKey, body.requiredRoles)
 
     return {

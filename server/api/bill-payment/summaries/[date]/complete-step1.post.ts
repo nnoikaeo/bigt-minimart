@@ -1,4 +1,4 @@
-import { billPaymentJsonRepository } from '~/server/repositories/bill-payment-json.repository'
+import { getBillPaymentRepository } from '~/server/utils/repositories'
 import { requireServerRole } from '~/server/utils/serverAuth'
 import { FINANCE_ROLES, assertDayStatus } from '~/server/utils/financeGuards'
 
@@ -9,7 +9,7 @@ import { FINANCE_ROLES, assertDayStatus } from '~/server/utils/financeGuards'
 export default defineEventHandler(async (event) => {
   const authUser = await requireServerRole(event, FINANCE_ROLES.manager)
   try {
-    await billPaymentJsonRepository.init()
+    await getBillPaymentRepository().init()
 
     const date = event.context.params?.date
     if (!date) throw createError({ statusCode: 400, message: 'Date required' })
@@ -18,7 +18,7 @@ export default defineEventHandler(async (event) => {
     const userId = authUser.uid
     const userName = authUser.name ?? 'Manager'
 
-    const txns = await billPaymentJsonRepository.getTransactionsByDate(date)
+    const txns = await getBillPaymentRepository().getTransactionsByDate(date)
     if (txns.length === 0) {
       throw createError({ statusCode: 400, message: 'ต้องมีรายการอย่างน้อย 1 รายการก่อนไปขั้นตอนที่ 2' })
     }
@@ -26,12 +26,12 @@ export default defineEventHandler(async (event) => {
     const successTxns = txns.filter(t => t.status === 'completed')
     const failedTxns = txns.filter(t => t.status === 'cancelled')
 
-    let summary = await billPaymentJsonRepository.getDailySummary(date)
+    let summary = await getBillPaymentRepository().getDailySummary(date)
     assertDayStatus('step1', summary?.workflowStatus)
-    if (!summary) summary = await billPaymentJsonRepository.createDailySummary(date)
+    if (!summary) summary = await getBillPaymentRepository().createDailySummary(date)
 
     const now = new Date().toISOString()
-    const updatedSummary = await billPaymentJsonRepository.updateDailySummary(date, {
+    const updatedSummary = await getBillPaymentRepository().updateDailySummary(date, {
       workflowStatus: 'step1_completed',
       step1CompletedAt: now,
       step1CompletedBy: userId,

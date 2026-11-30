@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { requireServerRole } from '~/server/utils/serverAuth'
 import { FINANCE_ROLES, assertDayStatus } from '~/server/utils/financeGuards'
-import { moneyTransferJsonRepository } from '~/server/repositories/money-transfer-json.repository'
+import { getMoneyTransferRepository } from '~/server/utils/repositories'
 import type { MoneyTransferTransaction } from '~/types/repositories'
 
 /**
@@ -54,7 +54,7 @@ export default defineEventHandler(async (event) => {
   const authUser = await requireServerRole(event, FINANCE_ROLES.manager)
   try {
     // Initialize repository
-    await moneyTransferJsonRepository.init()
+    await getMoneyTransferRepository().init()
 
     const body = await readBody(event)
     console.log('[POST /api/money-transfer/transactions] Request body:', body)
@@ -62,10 +62,10 @@ export default defineEventHandler(async (event) => {
     // Validate input
     const validatedData = createTransactionSchema.parse(body)
     console.log('[POST /api/money-transfer/transactions] Validated data:', validatedData)
-    assertDayStatus('record', (await moneyTransferJsonRepository.getDailySummary(validatedData.date))?.workflowStatus)
+    assertDayStatus('record', (await getMoneyTransferRepository().getDailySummary(validatedData.date))?.workflowStatus)
 
     // Get current balance for this date
-    const currentBalance = await moneyTransferJsonRepository.getCurrentBalance(validatedData.date)
+    const currentBalance = await getMoneyTransferRepository().getCurrentBalance(validatedData.date)
     console.log(
       `[POST /api/money-transfer/transactions] Current balance for ${validatedData.date}:`,
       currentBalance
@@ -152,12 +152,12 @@ export default defineEventHandler(async (event) => {
     }
 
     // Add to repository
-    const newTransaction = await moneyTransferJsonRepository.addTransaction(transactionData)
+    const newTransaction = await getMoneyTransferRepository().addTransaction(transactionData)
     console.log('[POST /api/money-transfer/transactions] Created transaction:', newTransaction.id)
 
     // If transaction is completed, update balance
     if (finalStatus === 'completed') {
-      await moneyTransferJsonRepository.updateBalance(validatedData.date, {
+      await getMoneyTransferRepository().updateBalance(validatedData.date, {
         bankAccount: balanceAfterBankAccount,
         transferCash: balanceAfterTransferCash,
         serviceFeeCash: balanceAfterServiceFeeCash,
@@ -167,15 +167,15 @@ export default defineEventHandler(async (event) => {
     }
 
     // Update daily summary with transaction counts
-    let summary = await moneyTransferJsonRepository.getDailySummary(validatedData.date)
+    let summary = await getMoneyTransferRepository().getDailySummary(validatedData.date)
     if (!summary) {
-      summary = await moneyTransferJsonRepository.createDailySummary(validatedData.date)
+      summary = await getMoneyTransferRepository().createDailySummary(validatedData.date)
     }
 
-    const transactions = await moneyTransferJsonRepository.getTransactionsByDate(validatedData.date)
+    const transactions = await getMoneyTransferRepository().getTransactionsByDate(validatedData.date)
     const completed = transactions.filter(t => t.status === 'completed')
 
-    await moneyTransferJsonRepository.updateDailySummary(validatedData.date, {
+    await getMoneyTransferRepository().updateDailySummary(validatedData.date, {
       step1: {
         ...summary.step1,
         totalTransactions: transactions.length,

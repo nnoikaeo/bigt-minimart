@@ -42,5 +42,11 @@
     "source": ".output/server",
     "runtime": "nodejs20",
     "codebase": "default"
+  },
+  "emulators": {
+    "firestore": {
+      "port": 8080
+    },
+    "singleProjectMode": true
   }
 }
