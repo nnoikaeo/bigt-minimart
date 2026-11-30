@@ -19,8 +19,8 @@ Keep this file short: facts that live in `docs/` are **linked**, not copied.
 
 - Nuxt 4 + Vue 3 `<script setup lang="ts">` + TypeScript strict, Pinia 3, Tailwind 3
 - Firebase Auth (client) + Firebase Admin token verification (`server/utils/serverAuth.ts`)
-- Data: JSON files in `public/data/` via `server/repositories/*-json.repository.ts` (Firestore repos exist but are not wired)
-- Tests: Vitest (`npm test`) — CI does **not** run tests, so run them locally; CI **does** run `npm run lint` (nuxt typecheck) — run it before every push (vue-tsc alone missed an error in PR #157)
+- Data: routes get repositories from `server/utils/repositories.ts` (`getMoneyTransferRepository()` etc. — never import a repository singleton). `DATA_BACKEND=json` (default, `public/data/*.json`) or `firestore` (firebase-admin; only Access Control + Settings so far — MT / BP / Sales follow in PR 2–4 of `docs/DEVELOPMENT/PRODUCTION_LAUNCH_PLAN.md`)
+- Tests: Vitest (`npm test`; repository contract tests on the Firestore emulator: `npm run test:emulator`, needs Java 17; run `npm test` from PowerShell — Vitest workers fail to start from Git Bash) — CI does **not** run tests, so run them locally; CI **does** run `npm run lint` (nuxt typecheck) — run it before every push (vue-tsc alone missed an error in PR #157)
 - Checks: `npm run lint` (nuxt typecheck), `npm run type-check` (vue-tsc), `npm run build`
 
 ## Finance services (Money Transfer = FLOW 2, Bill Payment = FLOW 3)

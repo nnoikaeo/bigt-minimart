@@ -3,11 +3,11 @@
  * Fetch all permissions
  */
 
-import { AccessControlJsonRepository } from '~/server/repositories/access-control-json.repository'
+import { getAccessControlRepository } from '~/server/utils/repositories'
 
 export default defineEventHandler(async (event) => {
   try {
-    const repository = new AccessControlJsonRepository()
+    const repository = getAccessControlRepository()
     const permissions = await repository.getAllPermissions()
 
     return {

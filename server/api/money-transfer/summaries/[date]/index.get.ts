@@ -1,4 +1,4 @@
-import { moneyTransferJsonRepository } from '~/server/repositories/money-transfer-json.repository'
+import { getMoneyTransferRepository } from '~/server/utils/repositories'
 
 /**
  * GET /api/money-transfer/summaries/[date]
@@ -11,7 +11,7 @@ import { moneyTransferJsonRepository } from '~/server/repositories/money-transfe
  */
 export default defineEventHandler(async (event) => {
   try {
-    await moneyTransferJsonRepository.init()
+    await getMoneyTransferRepository().init()
 
     const date = event.context.params?.date
 
@@ -24,7 +24,7 @@ export default defineEventHandler(async (event) => {
 
     console.log(`[GET /api/money-transfer/summaries/[date]] Fetching summary for ${date}`)
 
-    const summary = await moneyTransferJsonRepository.getDailySummary(date)
+    const summary = await getMoneyTransferRepository().getDailySummary(date)
 
     console.log(
       `[GET /api/money-transfer/summaries/[date]] Result for ${date}:`,

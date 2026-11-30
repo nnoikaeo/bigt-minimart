@@ -1,4 +1,4 @@
-import { billPaymentJsonRepository } from '~/server/repositories/bill-payment-json.repository'
+import { getBillPaymentRepository } from '~/server/utils/repositories'
 
 /**
  * GET /api/bill-payment/transactions
@@ -6,7 +6,7 @@ import { billPaymentJsonRepository } from '~/server/repositories/bill-payment-js
  */
 export default defineEventHandler(async (event) => {
   try {
-    await billPaymentJsonRepository.init()
+    await getBillPaymentRepository().init()
 
     const query = getQuery(event)
     const date = query.date as string | undefined
@@ -16,9 +16,9 @@ export default defineEventHandler(async (event) => {
     let transactions: any[] = []
 
     if (date) {
-      transactions = await billPaymentJsonRepository.getTransactionsByDate(date)
+      transactions = await getBillPaymentRepository().getTransactionsByDate(date)
     } else if (dateFrom && dateTo) {
-      transactions = await billPaymentJsonRepository.getTransactionsByDateRange(dateFrom, dateTo)
+      transactions = await getBillPaymentRepository().getTransactionsByDateRange(dateFrom, dateTo)
     }
 
     return { success: true, data: transactions, count: transactions.length }

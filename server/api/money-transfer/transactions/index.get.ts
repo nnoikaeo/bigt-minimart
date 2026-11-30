@@ -1,4 +1,4 @@
-import { moneyTransferJsonRepository } from '~/server/repositories/money-transfer-json.repository'
+import { getMoneyTransferRepository } from '~/server/utils/repositories'
 
 /**
  * GET /api/money-transfer/transactions
@@ -17,7 +17,7 @@ import { moneyTransferJsonRepository } from '~/server/repositories/money-transfe
 export default defineEventHandler(async (event) => {
   try {
     // Initialize repository
-    await moneyTransferJsonRepository.init()
+    await getMoneyTransferRepository().init()
 
     // Get query parameters
     const query = getQuery(event)
@@ -40,11 +40,11 @@ export default defineEventHandler(async (event) => {
     // Fetch based on date parameters
     if (date) {
       // Single day
-      transactions = await moneyTransferJsonRepository.getTransactionsByDate(date)
+      transactions = await getMoneyTransferRepository().getTransactionsByDate(date)
       console.log(`[GET /api/money-transfer/transactions] Found ${transactions.length} for ${date}`)
     } else if (dateFrom && dateTo) {
       // Date range
-      transactions = await moneyTransferJsonRepository.getTransactionsByDateRange(dateFrom, dateTo)
+      transactions = await getMoneyTransferRepository().getTransactionsByDateRange(dateFrom, dateTo)
       console.log(
         `[GET /api/money-transfer/transactions] Found ${transactions.length} in range ${dateFrom} to ${dateTo}`
       )

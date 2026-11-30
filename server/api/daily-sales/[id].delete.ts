@@ -1,4 +1,4 @@
-import { salesJsonRepository } from '~/server/repositories/sales-json.repository'
+import { getSalesRepository } from '~/server/utils/repositories'
 
 /**
  * DELETE /api/daily-sales/[id]
@@ -29,10 +29,10 @@ export default defineEventHandler(async (event) => {
     console.log('[DELETE /api/daily-sales/[id]] Using user ID:', userId)
 
     // Initialize repository
-    await salesJsonRepository.init()
+    await getSalesRepository().init()
 
     // Get existing entry to verify it exists
-    const existingEntry = await salesJsonRepository.getById(id)
+    const existingEntry = await getSalesRepository().getById(id)
 
     if (!existingEntry) {
       throw createError({
@@ -44,7 +44,7 @@ export default defineEventHandler(async (event) => {
     console.log('[DELETE /api/daily-sales/[id]] Deleting entry:', id)
 
     // Delete via repository
-    await salesJsonRepository.delete(id)
+    await getSalesRepository().delete(id)
 
     return {
       success: true,

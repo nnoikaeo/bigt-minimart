@@ -1,4 +1,4 @@
-import { moneyTransferJsonRepository } from '~/server/repositories/money-transfer-json.repository'
+import { getMoneyTransferRepository } from '~/server/utils/repositories'
 import { requireServerRole } from '~/server/utils/serverAuth'
 import { FINANCE_ROLES } from '~/server/utils/financeGuards'
 
@@ -16,7 +16,7 @@ export default defineEventHandler(async (event) => {
       if (body[key] !== undefined) data[key] = body[key]
     }
 
-    const repo = moneyTransferJsonRepository
+    const repo = getMoneyTransferRepository()
     const updated = await repo.updateFavorite(id, data)
     return { success: true, data: updated }
   } catch (error: any) {

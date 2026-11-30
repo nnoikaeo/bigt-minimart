@@ -3,11 +3,11 @@
  * Fetch all users with their roles
  */
 
-import { AccessControlJsonRepository } from '~/server/repositories/access-control-json.repository'
+import { getAccessControlRepository } from '~/server/utils/repositories'
 
 export default defineEventHandler(async (event) => {
   try {
-    const repository = new AccessControlJsonRepository()
+    const repository = getAccessControlRepository()
     const users = await repository.getAllUsers()
 
     return {

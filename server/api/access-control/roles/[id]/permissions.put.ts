@@ -4,7 +4,7 @@
  */
 
 import { z } from 'zod'
-import { AccessControlJsonRepository } from '~/server/repositories/access-control-json.repository'
+import { getAccessControlRepository } from '~/server/utils/repositories'
 
 // Validation schema for updating permissions
 const updatePermissionsSchema = z.object({
@@ -26,7 +26,7 @@ export default defineEventHandler(async (event) => {
     const body = await readBody(event)
     const validatedData = updatePermissionsSchema.parse(body)
 
-    const repository = new AccessControlJsonRepository()
+    const repository = getAccessControlRepository()
 
     // Check if role exists
     const existingRole = await repository.getRoleById(roleId)

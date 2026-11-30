@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { requireServerRole } from '~/server/utils/serverAuth'
 import { FINANCE_ROLES, assertDayStatus } from '~/server/utils/financeGuards'
-import { moneyTransferJsonRepository } from '~/server/repositories/money-transfer-json.repository'
+import { getMoneyTransferRepository } from '~/server/utils/repositories'
 
 /**
  * POST /api/money-transfer/summaries/[date]/approve
@@ -31,7 +31,7 @@ export default defineEventHandler(async (event) => {
   const authUser = await requireServerRole(event, FINANCE_ROLES.owner)
   try {
     // Initialize repository
-    await moneyTransferJsonRepository.init()
+    await getMoneyTransferRepository().init()
 
     // Get date from route params
     const date = event.context.params?.date
@@ -63,7 +63,7 @@ export default defineEventHandler(async (event) => {
     }
 
     // Get summary
-    const summary = await moneyTransferJsonRepository.getDailySummary(date)
+    const summary = await getMoneyTransferRepository().getDailySummary(date)
 
     if (!summary) {
       throw createError({
@@ -111,7 +111,7 @@ export default defineEventHandler(async (event) => {
 
     // Send back to Manager (same as BP): keep Step 1, clear Step 2 + audit + decision
     if (workflowStatus === 'needs_correction') {
-      const correctedSummary = await moneyTransferJsonRepository.requestCorrection(date, {
+      const correctedSummary = await getMoneyTransferRepository().requestCorrection(date, {
         notes: validated.ownerNotes || '',
         requestedBy: authUser.uid,
       })
@@ -149,7 +149,7 @@ export default defineEventHandler(async (event) => {
     }
 
     // Update summary with owner approval data
-    const updatedSummary = await moneyTransferJsonRepository.updateDailySummary(date, updatePayload)
+    const updatedSummary = await getMoneyTransferRepository().updateDailySummary(date, updatePayload)
 
     console.log(
       `[POST /api/money-transfer/summaries/[date]/approve] Completed owner approval for ${date}`

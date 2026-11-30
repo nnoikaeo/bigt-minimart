@@ -14,6 +14,27 @@ import type {
   RolePermission,
 } from '~/types/access-control'
 
+/** One page in the sidebar menu (sidebar-menu.json / Firestore `sidebarMenu/main`) */
+export interface SidebarMenuPage {
+  pageKey: string
+  pageName: string
+  route: string
+  icon?: string
+  routePrefixes?: string[]
+  /** null = every logged-in user */
+  requiredRoles: string[] | null
+  [key: string]: unknown
+}
+
+/** A group of pages in the sidebar menu, in display order */
+export interface SidebarMenuGroup {
+  groupKey: string
+  groupName: string
+  icon?: string
+  pages: SidebarMenuPage[]
+  [key: string]: unknown
+}
+
 /**
  * Repository interface for Access Control operations
  * Implements the Repository Pattern for data source abstraction
@@ -99,4 +120,14 @@ export interface IAccessControlRepository {
    * @returns Updated RolePermission object
    */
   updateRolePermissions(roleId: string, permissions: Record<string, boolean>): Promise<RolePermission>
+
+  // =========================================================================
+  // Sidebar Menu Operations
+  // =========================================================================
+
+  /** Sidebar menu groups in display order ([] when there is no menu) */
+  getSidebarMenu(): Promise<SidebarMenuGroup[]>
+
+  /** Set requiredRoles of one page; throws when the page is not in the menu */
+  updatePageRequiredRoles(pageKey: string, requiredRoles: string[] | null): Promise<void>
 }

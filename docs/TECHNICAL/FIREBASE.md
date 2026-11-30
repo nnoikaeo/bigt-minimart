@@ -60,7 +60,26 @@ If no service account is available, `server/utils/serverAuth.ts` logs a warning 
 **server-side token verification is disabled** (dev mode only — never deploy like this).
 
 Firebase Auth accounts have no display name. `requireServerAuth` takes the name stored on records
-from `public/data/users.json` by `uid`, then falls back to the token name, then the email.
+from the users list by `uid` (`getAccessControlRepository().getUserById`: `public/data/users.json`,
+or Firestore `users/{uid}` when `DATA_BACKEND=firestore`), then falls back to the token name, then the email.
+
+### Data backend (`DATA_BACKEND`)
+
+Read by `server/utils/repositories.ts` on each call (see `server/repositories/README.md`):
+
+| Value | Data |
+|-------|------|
+| unset / `json` | `public/data/*.json` — local development (default) |
+| `firestore` | Firestore through `firebase-admin`: Access Control (`users`, `roles`, `permissions`, `rolePermissions`, `sidebarMenu`) and `settings/*` fee configs. MT / BP / Daily Sales stay on JSON until PR 2–4 of [PRODUCTION_LAUNCH_PLAN.md](../DEVELOPMENT/PRODUCTION_LAUNCH_PLAN.md) |
+
+Any other value throws. Production will set `firestore` on the deployed function (PR 6).
+
+### Firestore emulator (tests)
+
+`firebase.json` → `emulators.firestore.port = 8080`. `npm run test:emulator` runs
+`firebase-tools@14.2.0 emulators:exec --only firestore --project demo-bigt-minimart "vitest run contract"`
+(needs Java 17). The `demo-` project ID keeps the emulator away from the real project. The
+Admin SDK talks to the emulator whenever `FIRESTORE_EMULATOR_HOST` is set.
 
 ---
 

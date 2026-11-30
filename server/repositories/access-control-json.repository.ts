@@ -14,7 +14,6 @@
 
 import { promises as fs } from 'fs'
 import { join } from 'path'
-import { adminDb, adminAuth } from '~/server/utils/firebase-admin'
 import type {
   User,
   CreateUserInput,
@@ -23,19 +22,26 @@ import type {
   Permission,
   RolePermission,
 } from '~/types/access-control'
-import type { IAccessControlRepository } from './access-control.repository'
+import type { IAccessControlRepository, SidebarMenuGroup } from './access-control.repository'
 
 // Global file lock to prevent concurrent writes to sidebar-menu.json
 let sidebarMenuWriteLock: Promise<void> = Promise.resolve()
 
 export class AccessControlJsonRepository implements IAccessControlRepository {
-  private basePath = join(process.cwd(), 'public/data')
+  private usersPath: string
+  private rolesPath: string
+  private permissionsPath: string
+  private rolePermissionsPath: string
+  private sidebarMenuPath: string
 
-  private usersPath = join(this.basePath, 'users.json')
-  private rolesPath = join(this.basePath, 'roles.json')
-  private permissionsPath = join(this.basePath, 'permissions.json')
-  private rolePermissionsPath = join(this.basePath, 'role-permissions.json')
-  private sidebarMenuPath = join(this.basePath, 'sidebar-menu.json')
+  /** @param basePath folder with the JSON files (default `public/data`; tests pass a temp folder) */
+  constructor(basePath: string = join(process.cwd(), 'public/data')) {
+    this.usersPath = join(basePath, 'users.json')
+    this.rolesPath = join(basePath, 'roles.json')
+    this.permissionsPath = join(basePath, 'permissions.json')
+    this.rolePermissionsPath = join(basePath, 'role-permissions.json')
+    this.sidebarMenuPath = join(basePath, 'sidebar-menu.json')
+  }
 
   // =========================================================================
   // Helper Methods
@@ -122,8 +128,11 @@ export class AccessControlJsonRepository implements IAccessControlRepository {
     users[index] = updatedUser
     await this.writeFile(this.usersPath, users)
 
-    // Sync auth-relevant fields to Firestore so login can enforce isActive
+    // Sync auth-relevant fields to Firestore so login can enforce isActive.
+    // firebase-admin is imported here (not at the top) so this repository loads without a
+    // service account; when it is missing, both syncs below fail and are logged (best effort).
     try {
+      const { adminDb } = await import('~/server/utils/firebase-admin')
       await adminDb.collection('users').doc(uid).update({
         isActive: updatedUser.isActive,
         displayName: updatedUser.displayName,
@@ -138,6 +147,7 @@ export class AccessControlJsonRepository implements IAccessControlRepository {
 
     // Hard disable/enable in Firebase Auth to block login at authentication level
     try {
+      const { adminAuth } = await import('~/server/utils/firebase-admin')
       await adminAuth.updateUser(uid, { disabled: !updatedUser.isActive })
       console.log(`[Repository] Firebase Auth ${updatedUser.isActive ? 'enabled' : 'disabled'} for UID:`, uid)
     } catch (error) {
@@ -219,7 +229,7 @@ export class AccessControlJsonRepository implements IAccessControlRepository {
   // Sidebar Menu Operations
   // =========================================================================
 
-  async getSidebarMenu(): Promise<any> {
+  async getSidebarMenu(): Promise<SidebarMenuGroup[]> {
     try {
       const content = await fs.readFile(this.sidebarMenuPath, 'utf-8')
       const data = JSON.parse(content)

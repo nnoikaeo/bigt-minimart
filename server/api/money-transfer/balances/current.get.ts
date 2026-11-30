@@ -1,4 +1,4 @@
-﻿import { moneyTransferJsonRepository } from '~/server/repositories/money-transfer-json.repository'
+﻿import { getMoneyTransferRepository } from '~/server/utils/repositories'
 import { todayISO } from '~/utils/date'
 /**
  * GET /api/money-transfer/balances/current
@@ -12,7 +12,7 @@ import { todayISO } from '~/utils/date'
 export default defineEventHandler(async (event) => {
   try {
     // Initialize repository
-    await moneyTransferJsonRepository.init()
+    await getMoneyTransferRepository().init()
 
     // Get today's date
     const today = todayISO()
@@ -26,7 +26,7 @@ export default defineEventHandler(async (event) => {
     console.log('[GET /api/money-transfer/balances/current] Fetching balance for', today)
 
     // Get or initialize balance
-    let balance = await moneyTransferJsonRepository.getCurrentBalance(today)
+    let balance = await getMoneyTransferRepository().getCurrentBalance(today)
 
     console.log('[GET /api/money-transfer/balances/current] Balance:', balance)
 

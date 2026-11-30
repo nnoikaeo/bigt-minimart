@@ -1,4 +1,4 @@
-import { moneyTransferJsonRepository } from '~/server/repositories/money-transfer-json.repository'
+import { getMoneyTransferRepository } from '~/server/utils/repositories'
 import { requireServerRole } from '~/server/utils/serverAuth'
 import { FINANCE_ROLES, assertDayStatus } from '~/server/utils/financeGuards'
 
@@ -19,7 +19,7 @@ export default defineEventHandler(async (event) => {
   await requireServerRole(event, FINANCE_ROLES.manager)
   try {
     // Initialize repository
-    await moneyTransferJsonRepository.init()
+    await getMoneyTransferRepository().init()
 
     // Get transaction ID from route params
     const id = event.context.params?.id
@@ -34,8 +34,8 @@ export default defineEventHandler(async (event) => {
     console.log('[POST /api/money-transfer/transactions/[id]/complete] ID:', id)
 
     // Get the transaction
-    const transaction = await moneyTransferJsonRepository.getTransaction(id)
-    assertDayStatus('record', (await moneyTransferJsonRepository.getDailySummary(transaction.date))?.workflowStatus)
+    const transaction = await getMoneyTransferRepository().getTransaction(id)
+    assertDayStatus('record', (await getMoneyTransferRepository().getDailySummary(transaction.date))?.workflowStatus)
 
     console.log('[POST /api/money-transfer/transactions/[id]/complete] Transaction status:', transaction.status)
 
@@ -48,7 +48,7 @@ export default defineEventHandler(async (event) => {
     }
 
     // Get current balance for the transaction date
-    const currentBalance = await moneyTransferJsonRepository.getCurrentBalance(transaction.date)
+    const currentBalance = await getMoneyTransferRepository().getCurrentBalance(transaction.date)
 
     // Check balance sufficiency against the source of funds:
     //   transfer   → bank account pays out
@@ -113,7 +113,7 @@ export default defineEventHandler(async (event) => {
     }
 
     // Update transaction with new balance impacts and completed status
-    const completedTransaction = await moneyTransferJsonRepository.updateTransaction(id, {
+    const completedTransaction = await getMoneyTransferRepository().updateTransaction(id, {
       status: 'completed',
       draftReason: undefined,
       completedAt: new Date().toISOString(),
@@ -134,7 +134,7 @@ export default defineEventHandler(async (event) => {
     )
 
     // Update balance
-    await moneyTransferJsonRepository.updateBalance(transaction.date, {
+    await getMoneyTransferRepository().updateBalance(transaction.date, {
       bankAccount: balanceAfterBankAccount,
       transferCash: balanceAfterTransferCash,
       serviceFeeCash: balanceAfterServiceFeeCash,
@@ -146,13 +146,13 @@ export default defineEventHandler(async (event) => {
     )
 
     // Update daily summary with new transaction counts
-    const summary = await moneyTransferJsonRepository.getDailySummary(transaction.date)
+    const summary = await getMoneyTransferRepository().getDailySummary(transaction.date)
 
     if (summary) {
-      const transactions = await moneyTransferJsonRepository.getTransactionsByDate(transaction.date)
+      const transactions = await getMoneyTransferRepository().getTransactionsByDate(transaction.date)
       const completed = transactions.filter(t => t.status === 'completed')
 
-      await moneyTransferJsonRepository.updateDailySummary(transaction.date, {
+      await getMoneyTransferRepository().updateDailySummary(transaction.date, {
         step1: {
           ...summary.step1,
           totalTransactions: transactions.length,

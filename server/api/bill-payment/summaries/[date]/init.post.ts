@@ -1,4 +1,4 @@
-import { billPaymentJsonRepository } from '~/server/repositories/bill-payment-json.repository'
+import { getBillPaymentRepository } from '~/server/utils/repositories'
 import { requireServerRole } from '~/server/utils/serverAuth'
 import { FINANCE_ROLES } from '~/server/utils/financeGuards'
 
@@ -9,17 +9,17 @@ import { FINANCE_ROLES } from '~/server/utils/financeGuards'
 export default defineEventHandler(async (event) => {
   await requireServerRole(event, FINANCE_ROLES.manager)
   try {
-    await billPaymentJsonRepository.init()
+    await getBillPaymentRepository().init()
 
     const date = event.context.params?.date
     if (!date) throw createError({ statusCode: 400, message: 'Date required' })
 
-    const existing = await billPaymentJsonRepository.getDailySummary(date)
+    const existing = await getBillPaymentRepository().getDailySummary(date)
     if (existing) {
       return { success: true, data: existing, created: false }
     }
 
-    const summary = await billPaymentJsonRepository.createDailySummary(date)
+    const summary = await getBillPaymentRepository().createDailySummary(date)
     setResponseStatus(event, 201)
     return { success: true, data: summary, created: true }
   } catch (error: any) {

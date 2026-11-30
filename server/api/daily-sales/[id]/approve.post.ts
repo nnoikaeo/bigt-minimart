@@ -11,7 +11,7 @@
  * Status requirement: entry must be 'pending'
  */
 
-import { salesJsonRepository } from '~/server/repositories/sales-json.repository'
+import { getSalesRepository } from '~/server/utils/repositories'
 import type { DailySalesEntry } from '~/types/repositories'
 
 export default defineEventHandler(async (event) => {
@@ -53,10 +53,10 @@ export default defineEventHandler(async (event) => {
     }
 
     // Initialize repository
-    await salesJsonRepository.init()
+    await getSalesRepository().init()
 
     // Get existing entry
-    const existingEntry = await salesJsonRepository.getById(id)
+    const existingEntry = await getSalesRepository().getById(id)
 
     if (!existingEntry) {
       throw createError({
@@ -91,7 +91,7 @@ export default defineEventHandler(async (event) => {
     }
 
     // Update via repository
-    const approvedEntry = await salesJsonRepository.update(id, approvalData)
+    const approvedEntry = await getSalesRepository().update(id, approvalData)
 
     console.log('[POST /api/daily-sales/[id]/approve] Entry approved:', approvedEntry)
 

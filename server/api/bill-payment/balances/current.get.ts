@@ -1,4 +1,4 @@
-import { billPaymentJsonRepository } from '~/server/repositories/bill-payment-json.repository'
+import { getBillPaymentRepository } from '~/server/utils/repositories'
 import { todayISO } from '~/utils/date'
 
 /**
@@ -7,10 +7,10 @@ import { todayISO } from '~/utils/date'
  */
 export default defineEventHandler(async (event) => {
   try {
-    await billPaymentJsonRepository.init()
+    await getBillPaymentRepository().init()
 
     const today = todayISO()
-    const balance = await billPaymentJsonRepository.getCurrentBalance(today)
+    const balance = await getBillPaymentRepository().getCurrentBalance(today)
 
     return { success: true, data: balance }
   } catch (error: any) {

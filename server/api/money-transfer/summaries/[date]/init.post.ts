@@ -1,4 +1,4 @@
-import { moneyTransferJsonRepository } from '~/server/repositories/money-transfer-json.repository'
+import { getMoneyTransferRepository } from '~/server/utils/repositories'
 import { requireServerRole } from '~/server/utils/serverAuth'
 import { FINANCE_ROLES } from '~/server/utils/financeGuards'
 
@@ -14,19 +14,19 @@ import { FINANCE_ROLES } from '~/server/utils/financeGuards'
 export default defineEventHandler(async (event) => {
   await requireServerRole(event, FINANCE_ROLES.manager)
   try {
-    await moneyTransferJsonRepository.init()
+    await getMoneyTransferRepository().init()
 
     const date = event.context.params?.date
     if (!date) {
       throw createError({ statusCode: 400, message: 'Date is required in format YYYY-MM-DD' })
     }
 
-    const existing = await moneyTransferJsonRepository.getDailySummary(date)
+    const existing = await getMoneyTransferRepository().getDailySummary(date)
     if (existing) {
       return { success: true, data: existing, created: false }
     }
 
-    const summary = await moneyTransferJsonRepository.createDailySummary(date)
+    const summary = await getMoneyTransferRepository().createDailySummary(date)
     console.log(`[POST /api/money-transfer/summaries/${date}/init] Created new summary`)
 
     setResponseStatus(event, 201)

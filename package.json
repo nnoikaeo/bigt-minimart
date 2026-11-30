@@ -11,7 +11,8 @@
     "lint": "nuxt typecheck",
     "type-check": "vue-tsc --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "test:emulator": "npx --yes firebase-tools@14.2.0 emulators:exec --only firestore --project demo-bigt-minimart \"vitest run contract\""
   },
   "dependencies": {
     "@heroicons/vue": "^2.2.0",

@@ -1,11 +1,11 @@
-import { billPaymentJsonRepository } from '~/server/repositories/bill-payment-json.repository'
+import { getBillPaymentRepository } from '~/server/utils/repositories'
 
 export default defineEventHandler(async (event) => {
   try {
     const query = getQuery(event)
     const tab = query.tab ? Number(query.tab) as 1 | 2 | 3 | 4 | 5 : undefined
 
-    const repo = billPaymentJsonRepository
+    const repo = getBillPaymentRepository()
     await repo.init()
     const favorites = tab
       ? await repo.getFavoritesByTab(tab)

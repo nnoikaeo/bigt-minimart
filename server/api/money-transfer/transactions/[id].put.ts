@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { requireServerRole } from '~/server/utils/serverAuth'
 import { FINANCE_ROLES, assertDayStatus } from '~/server/utils/financeGuards'
-import { moneyTransferJsonRepository } from '~/server/repositories/money-transfer-json.repository'
+import { getMoneyTransferRepository } from '~/server/utils/repositories'
 
 /**
  * PUT /api/money-transfer/transactions/:id
@@ -51,13 +51,13 @@ export default defineEventHandler(async (event) => {
   }
 
   try {
-    await moneyTransferJsonRepository.init()
+    await getMoneyTransferRepository().init()
 
     const body = await readBody(event)
     const validated = updateTransactionSchema.parse(body)
 
-    const existing = await moneyTransferJsonRepository.getTransaction(id)
-    assertDayStatus('record', (await moneyTransferJsonRepository.getDailySummary(existing.date))?.workflowStatus)
+    const existing = await getMoneyTransferRepository().getTransaction(id)
+    assertDayStatus('record', (await getMoneyTransferRepository().getDailySummary(existing.date))?.workflowStatus)
 
     // Cancelled transactions cannot be edited
     if (existing.status === 'cancelled') {
@@ -76,7 +76,7 @@ export default defineEventHandler(async (event) => {
       const needsBalanceRecalc = existing.status === 'completed' && (amountChanged || commissionChanged || typeChanged || commissionTypeChanged)
 
       if (needsBalanceRecalc) {
-        const currentBalance = await moneyTransferJsonRepository.getCurrentBalance(existing.date)
+        const currentBalance = await getMoneyTransferRepository().getCurrentBalance(existing.date)
 
         // Step 1: Reverse old balance impact
         let bal = {
@@ -138,7 +138,7 @@ export default defineEventHandler(async (event) => {
         }
 
         // Update transaction fields + new balanceImpact
-        const updated = await moneyTransferJsonRepository.updateTransaction(id, {
+        const updated = await getMoneyTransferRepository().updateTransaction(id, {
           ...fieldUpdates,
           balanceImpact: {
             bankAccountBefore: Number(balBefore.bankAccount),
@@ -153,14 +153,14 @@ export default defineEventHandler(async (event) => {
         })
 
         // Update actual balance
-        await moneyTransferJsonRepository.updateBalance(existing.date, bal)
+        await getMoneyTransferRepository().updateBalance(existing.date, bal)
 
         // Update daily summary
-        const summary = await moneyTransferJsonRepository.getDailySummary(existing.date)
+        const summary = await getMoneyTransferRepository().getDailySummary(existing.date)
         if (summary) {
-          const transactions = await moneyTransferJsonRepository.getTransactionsByDate(existing.date)
+          const transactions = await getMoneyTransferRepository().getTransactionsByDate(existing.date)
           const completed = transactions.filter(t => t.status === 'completed')
-          await moneyTransferJsonRepository.updateDailySummary(existing.date, {
+          await getMoneyTransferRepository().updateDailySummary(existing.date, {
             step1: {
               ...summary.step1,
               totalTransactions: transactions.length,
@@ -177,14 +177,14 @@ export default defineEventHandler(async (event) => {
       }
 
       // No balance recalc needed (on_hold, or no financial field changed)
-      const updated = await moneyTransferJsonRepository.updateTransaction(id, fieldUpdates)
+      const updated = await getMoneyTransferRepository().updateTransaction(id, fieldUpdates)
       console.log(`[PUT /api/money-transfer/transactions/${id}] Updated fields (status=${existing.status})`)
       return { success: true, data: updated, message: 'Transaction fields updated' }
     }
 
     // Draft: update fields only — stays in the queue until "ดำเนินการ" (POST /complete)
     const { status: _ignoreDraftStatus, ...draftUpdates } = validated
-    const updated = await moneyTransferJsonRepository.updateTransaction(id, {
+    const updated = await getMoneyTransferRepository().updateTransaction(id, {
       ...draftUpdates,
       status: 'draft',
     })

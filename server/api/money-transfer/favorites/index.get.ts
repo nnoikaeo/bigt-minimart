@@ -1,11 +1,11 @@
-import { moneyTransferJsonRepository } from '~/server/repositories/money-transfer-json.repository'
+import { getMoneyTransferRepository } from '~/server/utils/repositories'
 
 export default defineEventHandler(async (event) => {
   try {
     const query = getQuery(event)
     const tab = query.tab ? Number(query.tab) as 1 | 2 | 3 | 4 | 5 : undefined
 
-    const repo = moneyTransferJsonRepository
+    const repo = getMoneyTransferRepository()
     const favorites = tab
       ? await repo.getFavoritesByTab(tab)
       : await repo.getFavorites()

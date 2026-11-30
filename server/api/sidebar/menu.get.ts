@@ -3,11 +3,11 @@
  * Fetch sidebar menu configuration with role-based access control
  */
 
-import { AccessControlJsonRepository } from '~/server/repositories/access-control-json.repository'
+import { getAccessControlRepository } from '~/server/utils/repositories'
 
 export default defineEventHandler(async (event) => {
   try {
-    const repository = new AccessControlJsonRepository()
+    const repository = getAccessControlRepository()
     const menu = await repository.getSidebarMenu()
 
     return {

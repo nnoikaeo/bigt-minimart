@@ -4,7 +4,7 @@
  */
 
 import { z } from 'zod'
-import { AccessControlJsonRepository } from '~/server/repositories/access-control-json.repository'
+import { getAccessControlRepository } from '~/server/utils/repositories'
 
 // Validation schema for creating a user
 const createUserSchema = z.object({
@@ -39,7 +39,7 @@ export default defineEventHandler(async (event) => {
       }
     }
 
-    const repository = new AccessControlJsonRepository()
+    const repository = getAccessControlRepository()
     const newUser = await repository.createUser({
       email: validatedData.email,
       displayName: validatedData.displayName,

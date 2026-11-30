@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { salesJsonRepository } from '~/server/repositories/sales-json.repository'
+import { getSalesRepository } from '~/server/utils/repositories'
 import type { DailySalesEntry } from '~/types/repositories'
 
 /**
@@ -50,7 +50,7 @@ const createDailySalesSchema = z.object({
 export default defineEventHandler(async (event) => {
   try {
     // Initialize repository
-    await salesJsonRepository.init()
+    await getSalesRepository().init()
 
     const body = await readBody(event)
     console.log('[POST /api/daily-sales] Request body:', body)
@@ -118,7 +118,7 @@ export default defineEventHandler(async (event) => {
     }
 
     // Add to repository
-    const newEntry = await salesJsonRepository.add(entryData as Omit<DailySalesEntry, 'id'>)
+    const newEntry = await getSalesRepository().add(entryData as Omit<DailySalesEntry, 'id'>)
 
     console.log('[POST /api/daily-sales] Entry created by repository:', newEntry)
     console.log('[POST /api/daily-sales] New entry has posData:', !!newEntry?.posData)
