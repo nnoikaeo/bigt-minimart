@@ -1306,5 +1306,61 @@
     "createdAt": "2026-11-30T10:21:49.284Z",
     "updatedAt": "2026-11-30T10:22:01.834Z",
     "completedAt": "2026-11-30T10:22:01.834Z"
+  },
+  {
+    "date": "2026-03-13",
+    "datetime": "2026-11-30T13:51:27.649Z",
+    "transactionType": "transfer",
+    "channel": "bank",
+    "bankName": "ธนาคารกสิกรไทย (KBank)",
+    "accountNumber": "7832051416",
+    "accountName": "ดวงใจ",
+    "amount": 500,
+    "commission": 10,
+    "commissionType": "cash",
+    "status": "completed",
+    "recordedBy": "8zjwYo5T8sYeqThBX4MGYohjBOA3",
+    "recordedByName": "กัลญา ผิวขำทองดี",
+    "balanceImpact": {
+      "bankAccountBefore": 7300,
+      "bankAccountAfter": 6800,
+      "transferCashBefore": 0,
+      "transferCashAfter": 500,
+      "serviceFeeBeforeCash": 0,
+      "serviceFeeAfterCash": 10,
+      "serviceFeeBeforeTransfer": 0,
+      "serviceFeeAfterTransfer": 0
+    },
+    "id": "mts-1796046687665-7iygtpfec",
+    "createdAt": "2026-11-30T13:51:27.665Z",
+    "updatedAt": "2026-11-30T13:52:00.596Z",
+    "completedAt": "2026-11-30T13:52:00.596Z"
+  },
+  {
+    "date": "2026-03-13",
+    "datetime": "2026-11-30T13:51:36.240Z",
+    "transactionType": "withdrawal",
+    "amount": 200,
+    "commission": 10,
+    "commissionType": "cash",
+    "status": "completed",
+    "recordedBy": "8zjwYo5T8sYeqThBX4MGYohjBOA3",
+    "recordedByName": "กัลญา ผิวขำทองดี",
+    "notes": "",
+    "balanceImpact": {
+      "bankAccountBefore": 6800,
+      "bankAccountAfter": 7000,
+      "transferCashBefore": 500,
+      "transferCashAfter": 300,
+      "serviceFeeBeforeCash": 10,
+      "serviceFeeAfterCash": 20,
+      "serviceFeeBeforeTransfer": 0,
+      "serviceFeeAfterTransfer": 0
+    },
+    "id": "mts-1796046696252-1kcwqy242",
+    "createdAt": "2026-11-30T13:51:36.252Z",
+    "updatedAt": "2026-11-30T13:57:26.412Z",
+    "completedAt": "2026-11-30T13:52:02.153Z",
+    "statusNote": "แก้ไขจาก 100 เป็น 200"
   }
 ]

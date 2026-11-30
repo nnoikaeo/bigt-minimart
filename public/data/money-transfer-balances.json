@@ -106,12 +106,16 @@
   {
     "id": "mtbal-2026-03-13",
     "date": "2026-03-13",
-    "bankAccount": 0,
-    "transferCash": 0,
+    "bankAccount": 7000,
+    "transferCash": 300,
     "serviceFeeTransfer": 0,
-    "serviceFeeCash": 0,
+    "serviceFeeCash": 20,
     "history": [],
-    "updatedAt": "2026-03-13T12:30:12.006Z"
+    "updatedAt": "2026-11-30T13:57:26.462Z",
+    "openingBalance": 7300,
+    "openingBalanceSetAt": "2026-11-30T13:50:47.202Z",
+    "openingBalanceSource": "carryover",
+    "openingBalanceSetBy": "8zjwYo5T8sYeqThBX4MGYohjBOA3"
   },
   {
     "id": "mtbal-2026-03-16",
