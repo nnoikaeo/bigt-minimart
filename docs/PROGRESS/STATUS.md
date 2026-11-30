@@ -2,9 +2,9 @@
 
 **Last Updated**: Nov 30, 2026
 **Updated By**: Claude Code
-**Current Branch**: develop (latest merge: PR #179; main: docs synced via PR #150, code at release #148)
+**Current Branch**: develop (latest merge: PR #179; main: code at release #181, Nov 30, 2026)
 **Current Phase**: Testing — Service Harmonization (Manual Test → Bug Fix → E2E)
-**Next Up**: release `develop` → `main` (BUG-037 closed — server role + day-status checks tested Nov 30); BUG-059 (owner Manager-side work on the page — needs Owner decision) + BUG-060 (BP decimal bill amount — decided); SHARED-1~2 manual test; then history summary columns (MT + BP, see "Planned" below); then PR 2 — borrow/repay sales cash (spec: `docs/REQUIREMENTS/DRAFT_QUEUE_AND_CASH_LOAN.md`)
+**Next Up**: production has no API server (see Tech debt — decide how to deploy `nuxtServer` + where data lives); BUG-059 (owner Manager-side work on the page — needs Owner decision) + BUG-060 (BP decimal bill amount — decided); SHARED-1~2 manual test; then history summary columns (MT + BP, see "Planned" below); then PR 2 — borrow/repay sales cash (spec: `docs/REQUIREMENTS/DRAFT_QUEUE_AND_CASH_LOAN.md`)
 
 ---
 
@@ -385,7 +385,7 @@ Components (50 total):
 | Service Harmonization Testing | 8/17 tasks done (MT-1~4, BP-1~4); open bugs BUG-059 (Medium, owner Manager-side UI), BUG-060 (Medium, BP decimal amount); BUG-037 + BUG-052 + BUG-058 ✅ closed Nov 30 | 🔄 |
 | Design System components | 15 ui + 4 layout + 8 shared | ✅ |
 | Mobile responsive | Yes | ✅ |
-| CI (PR Check / Staging / Production) | PR Check + Staging passing (Nov 30, 2026, PR #179); Production last ran Oct 16, 2026 | ✅ |
+| CI (PR Check / Staging / Production) | PR Check + Staging passing (Nov 30, 2026, PR #179); Production deploy passed Nov 30, 2026 (release #181, Hosting only — API not deployed, see Tech debt) | ⚠️ |
 
 ---
 
@@ -429,9 +429,11 @@ Components (50 total):
    ├─ GET routes of MT + BP do not require login yet (write routes check login + role + day status since PR #179)
    ├─ PR Check workflow doesn't run `npm test`
    ├─ Firestore migration not started (all data in public/data/*.json)
-   ├─ ⚠️ Unverified: production (Cloud Functions `nuxtServer`) may not persist JSON writes —
-   │   repositories write to process.cwd()/public/data, and CI deploys Hosting only (not Functions).
-   │   Verify on production before the next release.
+   ├─ 🔴 Production has no API server (checked Nov 30, 2026 after release #181): CI deploys Hosting only
+   │   (FirebaseExtended/action-hosting-deploy), and the `nuxtServer` function that firebase.json rewrites
+   │   every path to does not exist — only the prerendered `/` loads; `/login`, finance pages and every `/api/*`
+   │   return Google's 404. Even once deployed, repositories write to process.cwd()/public/data, which a Cloud
+   │   Function cannot keep → needs a decision: deploy Functions + move data to Firestore (repos exist, not wired)
    └─ Unused deps: vee-validate, radix-vue, @vueuse/core, dayjs, sass-embedded
 
 Phase 2: Google Sheets integration
