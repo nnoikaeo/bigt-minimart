@@ -1,9 +1,10 @@
 import { billPaymentJsonRepository } from '~/server/repositories/bill-payment-json.repository'
-import { requireServerAuth } from '~/server/utils/serverAuth'
+import { requireServerRole } from '~/server/utils/serverAuth'
+import { FINANCE_ROLES } from '~/server/utils/financeGuards'
 import type { BillPaymentFavorite } from '~/types/bill-payment'
 
 export default defineEventHandler(async (event) => {
-  await requireServerAuth(event)
+  await requireServerRole(event, FINANCE_ROLES.manager)
   try {
     const body = await readBody(event)
 

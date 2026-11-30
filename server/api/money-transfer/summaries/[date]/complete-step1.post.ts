@@ -1,5 +1,6 @@
 import { moneyTransferJsonRepository } from '~/server/repositories/money-transfer-json.repository'
-import { requireServerAuth } from '~/server/utils/serverAuth'
+import { requireServerRole } from '~/server/utils/serverAuth'
+import { FINANCE_ROLES, assertDayStatus } from '~/server/utils/financeGuards'
 
 /**
  * POST /api/money-transfer/summaries/[date]/complete-step1
@@ -14,7 +15,7 @@ import { requireServerAuth } from '~/server/utils/serverAuth'
  */
 
 export default defineEventHandler(async (event) => {
-  const authUser = await requireServerAuth(event)
+  const authUser = await requireServerRole(event, FINANCE_ROLES.manager)
   try {
     // Initialize repository
     await moneyTransferJsonRepository.init()
@@ -37,6 +38,7 @@ export default defineEventHandler(async (event) => {
 
     // Get or create summary
     let summary = await moneyTransferJsonRepository.getDailySummary(date)
+    assertDayStatus('step1', summary?.workflowStatus)
 
     if (!summary) {
       summary = await moneyTransferJsonRepository.createDailySummary(date)

@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { billPaymentJsonRepository } from '~/server/repositories/bill-payment-json.repository'
-import { requireServerAuth } from '~/server/utils/serverAuth'
+import { requireServerRole } from '~/server/utils/serverAuth'
+import { FINANCE_ROLES, assertDayStatus } from '~/server/utils/financeGuards'
 
 const schema = z.object({
   step2ActualBillPaymentCash: z.number().nonnegative(),
@@ -13,9 +14,8 @@ const schema = z.object({
  * WF 3.1: Manager verifies cash count
  */
 export default defineEventHandler(async (event) => {
+  const authUser = await requireServerRole(event, FINANCE_ROLES.manager)
   try {
-    const authUser = await requireServerAuth(event)
-
     await billPaymentJsonRepository.init()
 
     const date = event.context.params?.date
@@ -26,6 +26,7 @@ export default defineEventHandler(async (event) => {
 
     const summary = await billPaymentJsonRepository.getDailySummary(date)
     if (!summary) throw createError({ statusCode: 404, message: `No summary for ${date}` })
+    assertDayStatus('step2', summary.workflowStatus)
     if (!summary.step1CompletedAt) {
       throw createError({ statusCode: 400, message: 'Step 1 must be completed first' })
     }

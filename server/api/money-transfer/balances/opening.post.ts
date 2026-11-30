@@ -1,5 +1,6 @@
 import { moneyTransferJsonRepository } from '~/server/repositories/money-transfer-json.repository'
-import { requireServerAuth } from '~/server/utils/serverAuth'
+import { requireServerRole } from '~/server/utils/serverAuth'
+import { FINANCE_ROLES, assertDayStatus } from '~/server/utils/financeGuards'
 import { todayISO } from '~/utils/date'
 
 /**
@@ -12,7 +13,7 @@ import { todayISO } from '~/utils/date'
  * Response: { success: boolean, data: MoneyTransferBalance }
  */
 export default defineEventHandler(async (event) => {
-  const authUser = await requireServerAuth(event)
+  const authUser = await requireServerRole(event, FINANCE_ROLES.manager)
   try {
     await moneyTransferJsonRepository.init()
 
@@ -26,6 +27,8 @@ export default defineEventHandler(async (event) => {
     if (source !== 'carryover' && source !== 'manual') {
       throw createError({ statusCode: 400, message: "source ต้องเป็น 'carryover' หรือ 'manual'" })
     }
+
+    assertDayStatus('record', (await moneyTransferJsonRepository.getDailySummary(date))?.workflowStatus)
 
     console.log(`[POST /api/money-transfer/balances/opening] date=${date}, amount=${amount}, source=${source}`)
 

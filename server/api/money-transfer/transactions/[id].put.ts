@@ -1,5 +1,6 @@
 import { z } from 'zod'
-import { requireServerAuth } from '~/server/utils/serverAuth'
+import { requireServerRole } from '~/server/utils/serverAuth'
+import { FINANCE_ROLES, assertDayStatus } from '~/server/utils/financeGuards'
 import { moneyTransferJsonRepository } from '~/server/repositories/money-transfer-json.repository'
 
 /**
@@ -42,7 +43,7 @@ const updateTransactionSchema = z.object({
 })
 
 export default defineEventHandler(async (event) => {
-  await requireServerAuth(event)
+  await requireServerRole(event, FINANCE_ROLES.manager)
   const id = getRouterParam(event, 'id')
 
   if (!id) {
@@ -56,6 +57,7 @@ export default defineEventHandler(async (event) => {
     const validated = updateTransactionSchema.parse(body)
 
     const existing = await moneyTransferJsonRepository.getTransaction(id)
+    assertDayStatus('record', (await moneyTransferJsonRepository.getDailySummary(existing.date))?.workflowStatus)
 
     // Cancelled transactions cannot be edited
     if (existing.status === 'cancelled') {

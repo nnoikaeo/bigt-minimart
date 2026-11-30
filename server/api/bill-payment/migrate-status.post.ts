@@ -1,5 +1,6 @@
 import { billPaymentJsonRepository } from '~/server/repositories/bill-payment-json.repository'
-import { requireServerAuth } from '~/server/utils/serverAuth'
+import { requireServerRole } from '~/server/utils/serverAuth'
+import { FINANCE_ROLES } from '~/server/utils/financeGuards'
 
 /**
  * POST /api/bill-payment/migrate-status
@@ -15,9 +16,8 @@ import { requireServerAuth } from '~/server/utils/serverAuth'
  * ⚠️ Idempotent — safe to run multiple times; already-migrated records are skipped.
  */
 export default defineEventHandler(async (event) => {
+  await requireServerRole(event, FINANCE_ROLES.owner)
   try {
-    await requireServerAuth(event)
-
     await billPaymentJsonRepository.init()
 
     const allTxns = await billPaymentJsonRepository.getTransactionsByDateRange('2000-01-01', '2099-12-31')
