@@ -1,6 +1,6 @@
 # Production Launch Plan — API server + Firestore
 
-**Status**: 📋 Draft. Waiting for Owner decisions (section 3).
+**Status**: 📋 Draft. D1–D3 decided (Owner, Nov 30, 2026); D4–D6 open.
 **Created**: Nov 30, 2026, after release #181
 **Related**: [DEPLOYMENT.md](./DEPLOYMENT.md) · [CI_CD.md](./CI_CD.md) · [FIREBASE.md](../TECHNICAL/FIREBASE.md) · [server/repositories/README.md](../../server/repositories/README.md)
 
@@ -51,9 +51,9 @@ Two more problems become real once the server runs on the internet:
 
 | # | Question | Recommendation |
 |---|----------|----------------|
-| D1 | Where does the server run? | **Cloud Functions (2nd gen), Nitro preset `firebase`, function `nuxtServer`.** This keeps the current `firebase.json` rewrite and Hosting setup. Firebase App Hosting is the alternative, but it changes the whole deploy path. |
-| D2 | Billing | Functions need the **Blaze** (pay-as-you-go) plan. Usage for 5 staff should stay inside the free tier. Set a budget alert, e.g. 100 ฿ per month. |
-| D3 | Region | Function in `asia-southeast1`, the same region as the existing Firestore. Firestore's region cannot be changed. |
+| D1 ✅ | Where does the server run? | **Cloud Functions (2nd gen), Nitro preset `firebase`, function `nuxtServer`.** This keeps the current `firebase.json` rewrite and Hosting setup. Firebase App Hosting is the alternative, but it changes the whole deploy path. |
+| D2 ✅ | Billing | Functions need the **Blaze** (pay-as-you-go) plan. Usage for 5 staff should stay inside the free tier. Set a budget alert, e.g. 100 ฿ per month. |
+| D3 ✅ | Region | Function in `asia-southeast1`, the same region as the existing Firestore. Firestore's region cannot be changed. |
 | D4 | Staging | **Separate Firebase project `bigt-minimart-staging`.** Hosting preview channels rewrite to the *live* function, so today's "staging" channel would read and write production data. |
 | D5 | Starting data on production | **Start clean.** Import only the configuration (users + roles, permissions, sidebar, fee configs). MT / BP / sales test data goes to staging only. Real days start on the go-live date with an opening balance. |
 | D6 | GET routes | **Require login (and role where it matters) on every finance GET before go-live.** |
@@ -131,10 +131,16 @@ Two more problems become real once the server runs on the internet:
 5. Update STATUS, FIREBASE.md, DEPLOYMENT.md and CI_CD.md. Archive this plan.
 
 ## 5. Before PR 1 (one-time checks)
-- `firebase login --reauth` on the dev machine. The CLI token has expired, so the project's functions, billing plan and Firestore could not be listed on Nov 30.
+
+**Checked Nov 30, 2026** (after `firebase login --reauth`):
+- Cloud Functions API is **not enabled** on `bigt-minimart`, so no function was ever deployed. Enabling it needs Blaze.
+- Firestore database `(default)` exists.
+- Hosting channels: `live` (`bigt-minimart.web.app`) and `staging` (`bigt-minimart--staging-ulrdovaw.web.app`, expires 7 days after each deploy).
+- The account sees 4 projects; none is a staging project for BigT.
+
+Still to do:
 - Confirm in Firebase Console:
   - the billing plan
-  - that no `nuxtServer` function exists
   - that Firestore is empty
 - Install Java (JDK 11+) for the Firestore emulator.
 
