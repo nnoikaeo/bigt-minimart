@@ -1,5 +1,6 @@
 import { moneyTransferJsonRepository } from '~/server/repositories/money-transfer-json.repository'
-import { requireServerAuth } from '~/server/utils/serverAuth'
+import { requireServerRole } from '~/server/utils/serverAuth'
+import { FINANCE_ROLES } from '~/server/utils/financeGuards'
 
 /**
  * POST /api/money-transfer/summaries/[date]/init
@@ -11,7 +12,7 @@ import { requireServerAuth } from '~/server/utils/serverAuth'
  * Response: { success: boolean, data: MoneyTransferDailySummary, created: boolean }
  */
 export default defineEventHandler(async (event) => {
-  await requireServerAuth(event)
+  await requireServerRole(event, FINANCE_ROLES.manager)
   try {
     await moneyTransferJsonRepository.init()
 

@@ -1,5 +1,6 @@
 import { z } from 'zod'
-import { requireServerAuth } from '~/server/utils/serverAuth'
+import { requireServerRole } from '~/server/utils/serverAuth'
+import { FINANCE_ROLES, assertDayStatus } from '~/server/utils/financeGuards'
 import { moneyTransferJsonRepository } from '~/server/repositories/money-transfer-json.repository'
 import type { MoneyTransferTransaction } from '~/types/repositories'
 
@@ -50,7 +51,7 @@ const createTransactionSchema = z.object({
 })
 
 export default defineEventHandler(async (event) => {
-  const authUser = await requireServerAuth(event)
+  const authUser = await requireServerRole(event, FINANCE_ROLES.manager)
   try {
     // Initialize repository
     await moneyTransferJsonRepository.init()
@@ -61,6 +62,7 @@ export default defineEventHandler(async (event) => {
     // Validate input
     const validatedData = createTransactionSchema.parse(body)
     console.log('[POST /api/money-transfer/transactions] Validated data:', validatedData)
+    assertDayStatus('record', (await moneyTransferJsonRepository.getDailySummary(validatedData.date))?.workflowStatus)
 
     // Get current balance for this date
     const currentBalance = await moneyTransferJsonRepository.getCurrentBalance(validatedData.date)

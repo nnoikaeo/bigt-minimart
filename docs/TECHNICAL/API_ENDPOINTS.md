@@ -4,7 +4,12 @@
 > 🔒 = route calls `requireServerAuth(event)` — caller identity comes from the Firebase ID token
 > (sent automatically by the `$apiFetch` plugin), not from the request body. The display name comes from `users.json`.
 > Every write route of Money Transfer and Bill Payment has it (guarded by `tests/unit/server/financeRoutesRequireAuth.spec.ts`);
-> GET routes do not require login yet. It checks login only, not role or workflow status (BUG-037).
+> GET routes do not require login yet.
+> Finance write routes also check the role (`requireServerRole` → 403) and the day status (`assertDayStatus` → 409, Thai message), BUG-037:
+> Manager-side routes (transactions, opening balance, favorites, init, Step 1, Step 2) = manager / assistant_manager / owner;
+> `audit` (incl. Auditor send-back) = auditor; `approve` (incl. Owner send-back) and BP `migrate-status` = owner.
+> Day status: transactions + opening balance + Step 1 = no summary / `step1_in_progress` / `needs_correction`; Step 2 = `step1_completed`;
+> audit = `step2_completed*`; approve = `audited*` (`server/utils/financeGuards.ts`).
 
 ## Base URL
 ```

@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { billPaymentJsonRepository } from '~/server/repositories/bill-payment-json.repository'
-import { requireServerAuth } from '~/server/utils/serverAuth'
+import { requireServerRole } from '~/server/utils/serverAuth'
+import { FINANCE_ROLES, assertDayStatus } from '~/server/utils/financeGuards'
 
 const schema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
@@ -23,13 +24,13 @@ const schema = z.object({
  * owner_deposit is recorded as 'completed' immediately.
  */
 export default defineEventHandler(async (event) => {
+  const authUser = await requireServerRole(event, FINANCE_ROLES.manager)
   try {
-    const authUser = await requireServerAuth(event)
-
     await billPaymentJsonRepository.init()
 
     const body = await readBody(event)
     const validated = schema.parse(body)
+    assertDayStatus('record', (await billPaymentJsonRepository.getDailySummary(validated.date))?.workflowStatus)
 
     const now = new Date().toISOString()
     const txn = await billPaymentJsonRepository.addTransaction({
@@ -51,6 +52,7 @@ export default defineEventHandler(async (event) => {
     if (error instanceof z.ZodError) {
       throw createError({ statusCode: 400, message: 'Invalid input', data: error.issues })
     }
+    if (error.statusCode) throw error
     throw createError({ statusCode: 500, message: `Failed to create transaction: ${error.message}` })
   }
 })

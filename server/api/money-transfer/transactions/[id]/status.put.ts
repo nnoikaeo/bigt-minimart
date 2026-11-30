@@ -1,5 +1,6 @@
 import { z } from 'zod'
-import { requireServerAuth } from '~/server/utils/serverAuth'
+import { requireServerRole } from '~/server/utils/serverAuth'
+import { FINANCE_ROLES, assertDayStatus } from '~/server/utils/financeGuards'
 import { moneyTransferJsonRepository } from '~/server/repositories/money-transfer-json.repository'
 
 /**
@@ -27,7 +28,7 @@ const ALLOWED_TRANSITIONS: Record<string, string[]> = {
 }
 
 export default defineEventHandler(async (event) => {
-  await requireServerAuth(event)
+  await requireServerRole(event, FINANCE_ROLES.manager)
   try {
     await moneyTransferJsonRepository.init()
 
@@ -41,6 +42,7 @@ export default defineEventHandler(async (event) => {
 
     // Get transaction
     const transaction = await moneyTransferJsonRepository.getTransaction(id)
+    assertDayStatus('record', (await moneyTransferJsonRepository.getDailySummary(transaction.date))?.workflowStatus)
 
     // Validate transition
     const allowed = ALLOWED_TRANSITIONS[transaction.status]

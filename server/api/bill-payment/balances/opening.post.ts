@@ -1,5 +1,6 @@
 import { z } from 'zod'
-import { requireServerAuth } from '~/server/utils/serverAuth'
+import { requireServerRole } from '~/server/utils/serverAuth'
+import { FINANCE_ROLES, assertDayStatus } from '~/server/utils/financeGuards'
 import { billPaymentJsonRepository } from '~/server/repositories/bill-payment-json.repository'
 
 const schema = z.object({
@@ -12,12 +13,13 @@ const schema = z.object({
  * POST /api/bill-payment/balances/opening
  */
 export default defineEventHandler(async (event) => {
-  const authUser = await requireServerAuth(event)
+  const authUser = await requireServerRole(event, FINANCE_ROLES.manager)
   try {
     await billPaymentJsonRepository.init()
 
     const body = await readBody(event)
     const { date, amount, source } = schema.parse(body)
+    assertDayStatus('record', (await billPaymentJsonRepository.getDailySummary(date))?.workflowStatus)
 
     const balance = await billPaymentJsonRepository.setOpeningBalance(date, amount, source, authUser.uid)
 
@@ -31,6 +33,7 @@ export default defineEventHandler(async (event) => {
     if (error instanceof z.ZodError) {
       throw createError({ statusCode: 400, message: 'Invalid input', data: error.issues })
     }
+    if (error.statusCode) throw error
     throw createError({ statusCode: 500, message: `Failed to set opening balance: ${error.message}` })
   }
 })

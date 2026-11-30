@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { billPaymentJsonRepository } from '~/server/repositories/bill-payment-json.repository'
-import { requireServerAuth } from '~/server/utils/serverAuth'
+import { requireServerRole } from '~/server/utils/serverAuth'
+import { FINANCE_ROLES, assertDayStatus } from '~/server/utils/financeGuards'
 
 const schema = z.object({
   status: z.enum(['completed', 'draft', 'on_hold', 'cancelled']),
@@ -12,9 +13,8 @@ const schema = z.object({
  * Change transaction status (e.g. completed↔on_hold, →cancelled).
  */
 export default defineEventHandler(async (event) => {
+  await requireServerRole(event, FINANCE_ROLES.manager)
   try {
-    await requireServerAuth(event)
-
     await billPaymentJsonRepository.init()
 
     const id = event.context.params?.id
@@ -22,6 +22,9 @@ export default defineEventHandler(async (event) => {
 
     const body = await readBody(event)
     const { status, statusNote } = schema.parse(body)
+
+    const existing = await billPaymentJsonRepository.getTransaction(id)
+    assertDayStatus('record', (await billPaymentJsonRepository.getDailySummary(existing.date))?.workflowStatus)
 
     const updated = await billPaymentJsonRepository.updateTransaction(id, {
       status,
