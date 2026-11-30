@@ -2,9 +2,9 @@
 
 **Last Updated**: Nov 30, 2026
 **Updated By**: Claude Code
-**Current Branch**: develop (latest merge: PR #176; main: docs synced via PR #150, code at release #148)
+**Current Branch**: develop (latest merge: PR #179; main: docs synced via PR #150, code at release #148)
 **Current Phase**: Testing — Service Harmonization (Manual Test → Bug Fix → E2E)
-**Next Up**: BUG-037 PR 2 — `requireServerRole` + server-side day-status checks (MT + BP; decisions in the TESTING_PLAN BUG-037 row; also fix BUG-058) before release; SHARED-1~2 manual test; then history summary columns (MT + BP, see "Planned" below); then PR 2 — borrow/repay sales cash (spec: `docs/REQUIREMENTS/DRAFT_QUEUE_AND_CASH_LOAN.md`)
+**Next Up**: release `develop` → `main` (BUG-037 closed — server role + day-status checks tested Nov 30); BUG-059 (owner Manager-side work on the page — needs Owner decision) + BUG-060 (BP decimal bill amount — decided); SHARED-1~2 manual test; then history summary columns (MT + BP, see "Planned" below); then PR 2 — borrow/repay sales cash (spec: `docs/REQUIREMENTS/DRAFT_QUEUE_AND_CASH_LOAN.md`)
 
 ---
 
@@ -261,6 +261,12 @@ Timeline Status: Money Transfer feature fully shipped ✓
    ├─ BUG-052 who recorded / set opening / Step 1 / Step 2 / audited / approved / sent back comes from the token, not the body
    ├─ MT store uses getApiFetch() (utils/api-fetch.ts, shared with BP)
    └─ MT "อนุมัติแล้ว" banner shows approver name + time (same as BP)
+
+🔧 Server role + day-status checks — BUG-037 PR 2 + BUG-058 (PR #179, merged Nov 30 — ✅ manual test passed Nov 30: MT 13/03 + BP 12/03 full cycle by role, Auditor + Owner send-back, 403 / 409 via console)
+   ├─ requireServerRole(event, FINANCE_ROLES.manager|auditor|owner) on all 29 MT + BP write routes, before try (users.json roles; 403 / 503 Thai messages)
+   ├─ assertDayStatus (server/utils/financeGuards.ts) — 409 Thai message when the day status does not allow the action (Owner decisions in the TESTING_PLAN BUG-037 row)
+   ├─ BUG-058 BP POST /transactions + /balances/opening catch passes the status code through (401 not 500)
+   └─ Found while testing: BUG-059 (owner cannot do Manager-side work from the page), BUG-060 (BP bill amount cannot have decimals)
 ```
 
 ### Week 9 (Mar 23-25): Layout Consistency & Polish
@@ -308,7 +314,7 @@ Auth & RBAC ✅
   ├─ Permission-gated ActionButton component + v-can directive
   ├─ middleware/auth on all finance pages
   ├─ PERMISSIONS.EDIT_FINANCE / VIEW_FINANCE
-  └─ ⚠️ requireServerAuth on every MT + BP write route (PR #176); it checks login, not role or workflow status (BUG-037 PR 2)
+  └─ requireServerRole + assertDayStatus on every MT + BP write route (PR #176 + #179); GET routes do not require login yet
 
 Testing ✅
   ├─ Vitest: 23 files / 334 tests (unit: shared + BP components, store, helpers; integration: MT, BP, cross-service, daily-sales)
@@ -370,16 +376,16 @@ Components (50 total):
 | Pages | 26 (16 functional, 10 placeholders) | ✅ |
 | Components | 50 | ✅ |
 | API routes | 72 | ✅ |
-| PRs merged (latest) | #176 | ✅ |
+| PRs merged (latest) | #179 | ✅ |
 | TypeScript errors (`nuxt typecheck`) | 0 | ✅ |
-| Unit/Integration tests (`vitest run`) | 461/461 passed (34 files) | ✅ |
+| Unit/Integration tests (`vitest run`) | 535/535 passed (35 files) | ✅ |
 | Production build (`nuxt build`) | Success | ✅ |
 | Money Transfer workflow | 9/9 statuses (unified) | ✅ |
 | Bill Payment workflow | Phase 1-6 Complete (27 Tasks) | ✅ |
-| Service Harmonization Testing | 8/17 tasks done (MT-1~4, BP-1~4); open bugs BUG-037 (PR 2: role + day-status), BUG-058 (Low, BP create-transaction 500 instead of 401); BUG-052 ✅ closed Nov 30 | 🔄 |
+| Service Harmonization Testing | 8/17 tasks done (MT-1~4, BP-1~4); open bugs BUG-059 (Medium, owner Manager-side UI), BUG-060 (Medium, BP decimal amount); BUG-037 + BUG-052 + BUG-058 ✅ closed Nov 30 | 🔄 |
 | Design System components | 15 ui + 4 layout + 8 shared | ✅ |
 | Mobile responsive | Yes | ✅ |
-| CI (PR Check / Staging / Production) | PR Check + Staging passing (Nov 21, 2026, PR #176); Production last ran Oct 16, 2026 | ✅ |
+| CI (PR Check / Staging / Production) | PR Check + Staging passing (Nov 30, 2026, PR #179); Production last ran Oct 16, 2026 | ✅ |
 
 ---
 
@@ -420,7 +426,7 @@ Components (50 total):
 ⚠️ Tech debt (found Oct 16, 2026)
    ├─ Deploy workflows run `firebase-tools@latest`, so a new version can need new IAM roles: Staging failed with 403 on `serviceusage.services.get` from Oct 31, 2026 until the service account got "Service Usage Consumer" (Nov 2). Check Staging after each merge — PR Check does not cover deploys.
    ├─ GitHub warns that Node.js 20 in the workflows is deprecated
-   ├─ All MT + BP write routes check login (PR #176), but neither service checks role or workflow status on the server (BUG-037 PR 2) — fix before release; GET routes do not require login yet
+   ├─ GET routes of MT + BP do not require login yet (write routes check login + role + day status since PR #179)
    ├─ PR Check workflow doesn't run `npm test`
    ├─ Firestore migration not started (all data in public/data/*.json)
    ├─ ⚠️ Unverified: production (Cloud Functions `nuxtServer`) may not persist JSON writes —
