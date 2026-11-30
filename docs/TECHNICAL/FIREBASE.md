@@ -70,7 +70,7 @@ Read by `server/utils/repositories.ts` on each call (see `server/repositories/RE
 | Value | Data |
 |-------|------|
 | unset / `json` | `public/data/*.json` — local development (default) |
-| `firestore` | Firestore through `firebase-admin`: Access Control (`users`, `roles`, `permissions`, `rolePermissions`, `sidebarMenu`) and `settings/*` fee configs. MT / BP / Daily Sales stay on JSON until PR 2–4 of [PRODUCTION_LAUNCH_PLAN.md](../DEVELOPMENT/PRODUCTION_LAUNCH_PLAN.md) |
+| `firestore` | Firestore through `firebase-admin`: Access Control (`users`, `roles`, `permissions`, `rolePermissions`, `sidebarMenu`) `settings/*` fee configs and Money Transfer (`mtTransactions`, `mtSummaries`, `mtBalances`, `mtFavorites`). BP / Daily Sales stay on JSON until PR 3–4 of [PRODUCTION_LAUNCH_PLAN.md](../DEVELOPMENT/PRODUCTION_LAUNCH_PLAN.md) |
 
 Any other value throws. Production will set `firestore` on the deployed function (PR 6).
 
@@ -78,7 +78,7 @@ Any other value throws. Production will set `firestore` on the deployed function
 
 `firebase.json` → `emulators.firestore.port = 8080`. `npm run test:emulator` runs
 `firebase-tools@14.2.0 emulators:exec --only firestore --project demo-bigt-minimart "vitest run contract"`
-(needs Java 17). The `demo-` project ID keeps the emulator away from the real project. The
+(needs Java 17; test files run one at a time because each clears the emulator). The `demo-` project ID keeps the emulator away from the real project. The
 Admin SDK talks to the emulator whenever `FIRESTORE_EMULATOR_HOST` is set.
 
 ---

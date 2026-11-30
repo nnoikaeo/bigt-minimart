@@ -12,7 +12,7 @@
     "type-check": "vue-tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:emulator": "npx --yes firebase-tools@14.2.0 emulators:exec --only firestore --project demo-bigt-minimart \"vitest run contract\""
+    "test:emulator": "npx --yes firebase-tools@14.2.0 emulators:exec --only firestore --project demo-bigt-minimart \"vitest run contract --no-file-parallelism\""
   },
   "dependencies": {
     "@heroicons/vue": "^2.2.0",

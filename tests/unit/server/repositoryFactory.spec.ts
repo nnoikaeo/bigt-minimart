@@ -8,6 +8,7 @@ import { AccessControlFirestoreRepository } from '~/server/repositories/access-c
 import { SettingsJsonRepository } from '~/server/repositories/settings-json.repository'
 import { SettingsFirestoreRepository } from '~/server/repositories/settings-firestore.repository'
 import { moneyTransferJsonRepository } from '~/server/repositories/money-transfer-json.repository'
+import { MoneyTransferFirestoreRepository } from '~/server/repositories/money-transfer-firestore.repository'
 import { billPaymentJsonRepository } from '~/server/repositories/bill-payment-json.repository'
 import { salesJsonRepository } from '~/server/repositories/sales-json.repository'
 import {
@@ -66,20 +67,20 @@ describe('getters', () => {
     expect(getSettingsRepository()).toBe(getSettingsRepository())
   })
 
-  it('firestore: Access Control + Settings on Firestore; Admin SDK still loaded lazily', () => {
+  it('firestore: Access Control + Settings + MT on Firestore; Admin SDK still loaded lazily', () => {
     vi.stubEnv('DATA_BACKEND', 'firestore')
     expect(getAccessControlRepository()).toBeInstanceOf(AccessControlFirestoreRepository)
     expect(getSettingsRepository()).toBeInstanceOf(SettingsFirestoreRepository)
+    expect(getMoneyTransferRepository()).toBeInstanceOf(MoneyTransferFirestoreRepository)
     expect(adminLoaded).not.toHaveBeenCalled()
   })
 
-  it('firestore: MT / BP / sales stay on JSON until their PR, with one warning each', () => {
+  it('firestore: BP / sales stay on JSON until their PR, with one warning each', () => {
     vi.stubEnv('DATA_BACKEND', 'firestore')
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    expect(getMoneyTransferRepository()).toBe(moneyTransferJsonRepository)
-    expect(getMoneyTransferRepository()).toBe(moneyTransferJsonRepository)
+    expect(getBillPaymentRepository()).toBe(billPaymentJsonRepository)
     expect(getBillPaymentRepository()).toBe(billPaymentJsonRepository)
     expect(getSalesRepository()).toBe(salesJsonRepository)
-    expect(warn).toHaveBeenCalledTimes(3)
+    expect(warn).toHaveBeenCalledTimes(2)
   })
 })

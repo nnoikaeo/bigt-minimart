@@ -438,6 +438,15 @@ export interface IMoneyTransferRepository {
   // Workflow operations
   completeStep1(date: string, userId: string, userName: string): Promise<MoneyTransferDailySummary>
   completeStep2(date: string, step2Data: MoneyTransferDailySummary['step2']): Promise<MoneyTransferDailySummary>
+  /** Send the day back to Manager: keep Step 1, clear Step 2 / audit / owner decision */
+  requestCorrection(date: string, data: { notes: string; requestedBy: string }): Promise<MoneyTransferDailySummary>
+
+  /**
+   * Run several calls as one unit of work (all or nothing). Routes that read and then write
+   * (balance, summary, transactions) wrap their body in it. JSON: one unit at a time + rollback
+   * on error; Firestore: one Firestore transaction. Do not nest.
+   */
+  runInTransaction<T>(fn: (repo: IMoneyTransferRepository) => Promise<T>): Promise<T>
 
   // Favorites CRUD
   getFavorites(): Promise<FavoriteTransfer[]>
