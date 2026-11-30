@@ -75,6 +75,7 @@ docs/
 | [GIT_WORKFLOW.md](DEVELOPMENT/GIT_WORKFLOW.md) | Branch strategy, commit conventions, release PRs |
 | [COMPONENT_QUALITY_CHECKLIST.md](DEVELOPMENT/COMPONENT_QUALITY_CHECKLIST.md) | Checklist for new components (TS, RBAC, styling, a11y) |
 | [DEPLOYMENT.md](DEVELOPMENT/DEPLOYMENT.md) | Environments, release flow, rollback |
+| [PRODUCTION_LAUNCH_PLAN.md](DEVELOPMENT/PRODUCTION_LAUNCH_PLAN.md) | 📋 Draft: deploy the API (Cloud Functions) + move data to Firestore — 6 PRs + go-live; Owner decisions D1–D6 |
 | [CI_CD.md](DEVELOPMENT/CI_CD.md) | GitHub Actions workflows & secrets |
 | [../.claude/PLAYBOOK.md](../.claude/PLAYBOOK.md) | AI skills playbook (Thai) |
 | [../CLAUDE.md](../CLAUDE.md) | Claude Code project instructions (auto-loaded) — conventions + doc-sync rules |

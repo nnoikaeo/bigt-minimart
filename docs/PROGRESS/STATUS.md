@@ -4,7 +4,7 @@
 **Updated By**: Claude Code
 **Current Branch**: develop (latest merge: PR #179; main: code at release #181, Nov 30, 2026)
 **Current Phase**: Testing — Service Harmonization (Manual Test → Bug Fix → E2E)
-**Next Up**: production has no API server (see Tech debt — decide how to deploy `nuxtServer` + where data lives); BUG-059 (owner Manager-side work on the page — needs Owner decision) + BUG-060 (BP decimal bill amount — decided); SHARED-1~2 manual test; then history summary columns (MT + BP, see "Planned" below); then PR 2 — borrow/repay sales cash (spec: `docs/REQUIREMENTS/DRAFT_QUEUE_AND_CASH_LOAN.md`)
+**Next Up**: production has no API server — plan in `docs/DEVELOPMENT/PRODUCTION_LAUNCH_PLAN.md` (waiting for Owner decisions D1–D6, then PR 1–6); BUG-059 (owner Manager-side work on the page — needs Owner decision) + BUG-060 (BP decimal bill amount — decided); SHARED-1~2 manual test; then history summary columns (MT + BP, see "Planned" below); then PR 2 — borrow/repay sales cash (spec: `docs/REQUIREMENTS/DRAFT_QUEUE_AND_CASH_LOAN.md`)
 
 ---
 
@@ -433,7 +433,7 @@ Components (50 total):
    │   (FirebaseExtended/action-hosting-deploy), and the `nuxtServer` function that firebase.json rewrites
    │   every path to does not exist — only the prerendered `/` loads; `/login`, finance pages and every `/api/*`
    │   return Google's 404. Even once deployed, repositories write to process.cwd()/public/data, which a Cloud
-   │   Function cannot keep → needs a decision: deploy Functions + move data to Firestore (repos exist, not wired)
+   │   Function cannot keep → plan: docs/DEVELOPMENT/PRODUCTION_LAUNCH_PLAN.md (Functions gen 2 + Firestore, 6 PRs)
    └─ Unused deps: vee-validate, radix-vue, @vueuse/core, dayjs, sass-embedded
 
 Phase 2: Google Sheets integration
