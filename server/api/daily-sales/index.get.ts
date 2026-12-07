@@ -11,8 +11,10 @@
  * Response: DailySalesEntry[]
  */
 import { getSalesRepository } from '~/server/utils/repositories'
+import { requireServerAuth } from '~/server/utils/serverAuth'
 
 export default defineEventHandler(async (event) => {
+  await requireServerAuth(event)
   try {
     // Initialize repository
     await getSalesRepository().init()

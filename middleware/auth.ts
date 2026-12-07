@@ -4,8 +4,8 @@ export default defineNuxtRouteMiddleware(async (to, from) => {
     return
   }
 
-  // Allow access to login, setup, and public pages without authentication
-  const publicPages = ['/login', '/setup']
+  // Allow access to the login page without authentication
+  const publicPages = ['/login']
   if (publicPages.includes(to.path)) {
     return
   }

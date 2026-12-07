@@ -1,10 +1,16 @@
 # 🔌 API Endpoints
 
 > Generated from the actual route files in `server/api/` (Nitro file-based routing).
-> 🔒 = route calls `requireServerAuth(event)` — caller identity comes from the Firebase ID token
-> (sent automatically by the `$apiFetch` plugin), not from the request body. The display name comes from `users.json`.
-> Every write route of Money Transfer and Bill Payment has it (guarded by `tests/unit/server/financeRoutesRequireAuth.spec.ts`);
-> GET routes do not require login yet.
+> **Every route requires login** (launch plan PR 5, D6): it calls `requireServerAuth(event)` (or the stricter
+> `requireServerRole` / `requireServerPermission`) before its `try` → 401 without a valid Firebase ID token.
+> Caller identity comes from the token (sent automatically by `getApiFetch()` / the `$apiFetch` plugin), never from
+> the request body; the display name and roles come from the users list (`users.json` or Firestore `users`).
+> Without Firebase Admin the server answers 503 — the dev bypass works only locally (JSON backend, not production).
+> Guard test: `tests/unit/server/financeRoutesRequireAuth.spec.ts` checks every file under `server/api`.
+> 🔒 below marks a role or permission check on top of login:
+> - GET routes: any signed-in user (no 🔒)
+> - 🔒 owner = `requireServerRole(event, ADMIN_ROLES)` — users, roles, role permissions, sidebar access, fee settings, admin
+> - 🔒 `perm` = `requireServerPermission(event, …)` — Daily Sales; the role permissions the Owner sets on /admin/access-control
 > Finance write routes also check the role (`requireServerRole` → 403) and the day status (`assertDayStatus` → 409, Thai message), BUG-037:
 > Manager-side routes (transactions, opening balance, favorites, init, Step 1, Step 2) = manager / assistant_manager / owner;
 > `audit` (incl. Auditor send-back) = auditor; `approve` (incl. Owner send-back) and BP `migrate-status` = owner.
@@ -132,22 +138,22 @@ POST   /api/bill-payment/migrate-status             🔒  Legacy status → Unif
 ```
 GET    /api/daily-sales                                 List records
 GET    /api/daily-sales/:id                             Get record
-POST   /api/daily-sales                                 Create record
-PUT    /api/daily-sales/:id                             Update record
-DELETE /api/daily-sales/:id                             Delete record
-POST   /api/daily-sales/:id/approve                     Owner approve
+POST   /api/daily-sales                             🔒  create-sales — submittedBy = token uid; status always pending
+PUT    /api/daily-sales/:id                         🔒  edit-sales — body status / submittedBy ignored
+DELETE /api/daily-sales/:id                         🔒  delete-sales
+POST   /api/daily-sales/:id/approve                 🔒  approve-sales (Owner by default) — approvedBy = token uid
 ```
 Unknown id → 404. PUT, DELETE and approve check the entry and write it in one unit
-(`getSalesRepository().runInTransaction`). No login check yet (launch plan PR 5).
+(`getSalesRepository().runInTransaction`).
 
 ---
 
 ## Settings (`/api/settings`)
 ```
 GET    /api/settings/money-transfer-fees                Fee config
-PUT    /api/settings/money-transfer-fees
+PUT    /api/settings/money-transfer-fees            🔒  owner — updatedBy = token name (body value ignored)
 GET    /api/settings/bill-payment-fees
-PUT    /api/settings/bill-payment-fees
+PUT    /api/settings/bill-payment-fees              🔒  owner — updatedBy = token name (body value ignored)
 ```
 
 ---
@@ -156,11 +162,11 @@ PUT    /api/settings/bill-payment-fees
 ```
 GET    /api/users?role=cashier                          Active users; role = any of the user's roles
 GET    /api/users/:id                                   404 when unknown
-POST   /api/users                                       One role → roles [role], primaryRole role
-PUT    /api/users/:id                                   role → primaryRole (added to roles if missing)
-DELETE /api/users/:id                                   Soft delete (isActive: false)
-POST   /api/init-users                                  Seed initial users (setup)
+POST   /api/users                                   🔒  owner — one role → roles [role], primaryRole role
+PUT    /api/users/:id                               🔒  owner — role → primaryRole (added to roles if missing)
+DELETE /api/users/:id                               🔒  owner — soft delete (isActive: false)
 ```
+`POST /api/init-users` (created test accounts with a known password) and `pages/setup.vue` were removed in PR 5.
 Single-role view (used by `pages/admin/users.vue`) of the Access Control users: each user has
 `role` = `primaryRole`. Same data as `/api/access-control/users` (launch plan PR 4; mock data before).
 `password` and `posNumber` are validated but not stored.
@@ -170,24 +176,25 @@ Single-role view (used by `pages/admin/users.vue`) of the Access Control users: 
 GET    /api/access-control/permissions                  All permissions
 GET    /api/access-control/roles                        All roles
 GET    /api/access-control/roles/:id/permissions
-PUT    /api/access-control/roles/:id/permissions
+PUT    /api/access-control/roles/:id/permissions    🔒  owner
 GET    /api/access-control/users
-POST   /api/access-control/users
-PUT    /api/access-control/users/:id
-DELETE /api/access-control/users/:id
+POST   /api/access-control/users                    🔒  owner
+PUT    /api/access-control/users/:id                🔒  owner
+DELETE /api/access-control/users/:id                🔒  owner
 ```
 
 ## Sidebar (`/api/sidebar`)
 ```
 GET    /api/sidebar/menu                                Menu filtered by role
-PUT    /api/sidebar/pages/:pageKey                      Update page access
+PUT    /api/sidebar/pages/:pageKey                  🔒  owner — update page access
 ```
 
 ## Admin (`/api/admin`) — dev / maintenance
 ```
-POST   /api/admin/migrate-bill-payment-status       🔒  Dry-run + apply status migration
-POST   /api/admin/seed-firestore                        Seed Firestore from JSON (development only; becomes a script in PR 5)
+POST   /api/admin/migrate-bill-payment-status       🔒  owner — dry-run + apply status migration (JSON files)
 ```
+Seeding Firestore is a script, not a route: `npm run seed:firestore` ([FIREBASE.md](./FIREBASE.md)).
+`POST /api/admin/seed-firestore` was removed in PR 5.
 
 ---
 

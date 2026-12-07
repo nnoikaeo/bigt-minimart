@@ -2,6 +2,8 @@ import { z } from 'zod'
 import { getSalesRepository } from '~/server/utils/repositories'
 import { getSaleOr404 } from '~/server/utils/sales'
 import type { DailySalesEntry } from '~/types/repositories'
+import { requireServerPermission } from '~/server/utils/serverAuth'
+import { PERMISSIONS } from '~/types/permissions'
 
 /**
  * PUT /api/daily-sales/[id]
@@ -9,7 +11,9 @@ import type { DailySalesEntry } from '~/types/repositories'
  * Update an existing daily sales entry
  * Uses Repository Pattern for flexible data source switching
  * 
- * Request body: Partial<DailySalesEntry> (optional fields)
+ * Request body: Partial<DailySalesEntry> (optional fields). `status` and `submittedBy` are accepted
+ * but ignored: approval is POST /:id/approve and the submitter does not change on edit.
+ * Login + permission 'edit-sales' (role permissions, /admin/access-control).
  * Response: { success: boolean, data: DailySalesEntry }
  */
 
@@ -50,6 +54,7 @@ const updateDailySalesSchema = z.object({
 }).strict()
 
 export default defineEventHandler(async (event) => {
+  const authUser = await requireServerPermission(event, PERMISSIONS.EDIT_SALES)
   const id = getRouterParam(event, 'id')
 
   if (!id) {
@@ -60,13 +65,7 @@ export default defineEventHandler(async (event) => {
   }
 
   try {
-    const user = (event.context as any).user
-    console.log('[PUT /api/daily-sales/[id]] User context:', user)
-    
-    // For development, allow updates without strict auth
-    // In production, this should be enforced
-    const userId = user?.uid || 'dev-user'
-    console.log('[PUT /api/daily-sales/[id]] Using user ID:', userId)
+    console.log('[PUT /api/daily-sales/[id]] User:', authUser.uid)
 
     const body = await readBody(event)
     console.log('[PUT /api/daily-sales/[id]] Request body:', body)
@@ -98,8 +97,6 @@ export default defineEventHandler(async (event) => {
       if (validatedData.expectedQR !== undefined) updateData.expectedQR = validatedData.expectedQR
       if (validatedData.expectedBank !== undefined) updateData.expectedBank = validatedData.expectedBank
       if (validatedData.expectedGovernment !== undefined) updateData.expectedGovernment = validatedData.expectedGovernment
-      if (validatedData.status !== undefined) updateData.status = validatedData.status
-      if (validatedData.submittedBy !== undefined) updateData.submittedBy = validatedData.submittedBy
     
       // Handle posData with defaults
       if (validatedData.posData) {

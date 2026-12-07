@@ -21,8 +21,9 @@
 | `daily-record-settings` | `stores/daily-record-settings.ts` | Fee configuration |
 
 Differences from the original plan:
-- Stores call the Nitro API — they do **not** call repositories or Firestore directly. The
-  `money-transfer` and `bill-payment` stores use `getApiFetch()` (`utils/api-fetch.ts`) for every call:
+- Stores call the Nitro API — they do **not** call repositories or Firestore directly.
+  Every store / composable that calls the API (`money-transfer`, `bill-payment`, `sales`, `access-control`, `sidebar`,
+  `daily-record-settings`, `useDailySales`, `useUser`) uses `getApiFetch()` (`utils/api-fetch.ts`) — every route requires login:
   in the browser it returns `$apiFetch`, which adds the Firebase ID token; in SSR / tests it falls back to `$fetch`.
 - Data is stored in JSON files (`public/data/`) behind server repositories — see
   [server/repositories/README.md](../../server/repositories/README.md). The Firestore sync/caching

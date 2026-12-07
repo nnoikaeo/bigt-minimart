@@ -4,13 +4,14 @@
  * Update bill-payment fee tiers (per bill type).
  *
  * Request body:
- *   { billTypes: Record<string, { label: string, tiers: FeeTier[] }>, updatedBy: string }
+ *   { billTypes: Record<string, { label: string, tiers: FeeTier[] }>, updatedBy?: string } (updatedBy is ignored: who saved comes from the ID token)
  *
  * Response:
  *   { success: boolean, data: BillPaymentFeeConfig }
  */
 import { z } from 'zod'
 import { getSettingsRepository } from '~/server/utils/repositories'
+import { ADMIN_ROLES, requireServerRole } from '~/server/utils/serverAuth'
 
 const tierSchema = z.object({
   id:        z.number().int().positive(),
@@ -27,13 +28,16 @@ const billTypeConfigSchema = z.object({
 
 const bodySchema = z.object({
   billTypes: z.record(z.string(), billTypeConfigSchema),
-  updatedBy: z.string().min(1),
+  // ignored — who saved comes from the ID token
+  updatedBy: z.string().optional(),
 })
 
 export default defineEventHandler(async (event) => {
+  const authUser = await requireServerRole(event, ADMIN_ROLES)
   try {
     const raw = await readBody(event)
-    const { billTypes, updatedBy } = bodySchema.parse(raw)
+    const { billTypes } = bodySchema.parse(raw)
+    const updatedBy = authUser.name || authUser.uid
 
     const config = {
       billTypes,

@@ -1,6 +1,8 @@
 import { getMoneyTransferRepository } from '~/server/utils/repositories'
+import { requireServerAuth } from '~/server/utils/serverAuth'
 
 export default defineEventHandler(async (event) => {
+  await requireServerAuth(event)
   try {
     const query = getQuery(event)
     const tab = query.tab ? Number(query.tab) as 1 | 2 | 3 | 4 | 5 : undefined

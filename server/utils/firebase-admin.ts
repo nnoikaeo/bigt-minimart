@@ -1,47 +1,29 @@
-// import { initializeApp, cert, getApps } from 'firebase-admin/app'
-// import { getAuth } from 'firebase-admin/auth'
-// import { getFirestore } from 'firebase-admin/firestore'
-
-// const config = useRuntimeConfig()
-
-// // Initialize only once
-// if (!getApps().length) {
-//   initializeApp({
-//     credential: cert(JSON.parse(config.firebaseServiceAccount || '{}')),
-//     databaseURL: `https://${config.firebaseProjectId}.firebaseio.com`,
-//   })
-// }
-
-// export const adminAuth = getAuth()
-// export const adminDb = getFirestore()
-
-import { readFileSync } from 'fs'
-import { resolve } from 'path'
-import { initializeApp, cert, getApps } from 'firebase-admin/app'
+/**
+ * Firebase Admin SDK (server only). Credentials: see firebase-admin-options.ts — default
+ * credentials on Google Cloud, the JSON key only for local development.
+ *
+ * Importing this module throws when no credentials are found; callers import it lazily
+ * (server/utils/repositories.ts, server/utils/serverAuth.ts).
+ */
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { initializeApp, getApps } from 'firebase-admin/app'
 import { getAuth } from 'firebase-admin/auth'
 import { getFirestore } from 'firebase-admin/firestore'
+import { resolveAdminAppConfig } from './firebase-admin-options'
 
-const config = useRuntimeConfig()
-
-// Initialize only once
-if (!getApps().length) {
-  let serviceAccount
-
+function readKeyFile(): string | null {
   try {
-    // อ่าน Service Account จากไฟล์ JSON
-    const serviceAccountPath = resolve('firebase-service-account.json')
-    serviceAccount = JSON.parse(readFileSync(serviceAccountPath, 'utf-8'))
-  } catch (error) {
-    console.error('❌ Error loading firebase-service-account.json:', error)
-    throw new Error(
-      'firebase-service-account.json not found. Please ensure the file exists in project root.'
-    )
+    return readFileSync(resolve('firebase-service-account.json'), 'utf-8')
+  } catch {
+    return null
   }
+}
 
-  initializeApp({
-    credential: cert(serviceAccount),
-    databaseURL: `https://${config.public.firebaseProjectId}.firebaseio.com`,
-  })
+if (!getApps().length) {
+  const { source, options } = resolveAdminAppConfig(process.env, readKeyFile)
+  initializeApp(options)
+  console.info(`[firebase-admin] initialised (credentials: ${source})`)
 }
 
 export const adminAuth = getAuth()

@@ -4,8 +4,10 @@
  * Hard delete is DELETE /api/access-control/users/[id].
  */
 import { getAccessControlRepository } from '~/server/utils/repositories'
+import { ADMIN_ROLES, requireServerRole } from '~/server/utils/serverAuth'
 
 export default defineEventHandler(async (event) => {
+  await requireServerRole(event, ADMIN_ROLES)
   const id = getRouterParam(event, 'id')
   if (!id) {
     throw createError({

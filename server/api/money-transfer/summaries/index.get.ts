@@ -1,4 +1,5 @@
 import { getMoneyTransferRepository } from '~/server/utils/repositories'
+import { requireServerAuth } from '~/server/utils/serverAuth'
 
 /**
  * GET /api/money-transfer/summaries
@@ -8,7 +9,8 @@ import { getMoneyTransferRepository } from '~/server/utils/repositories'
  *
  * Response: { success: boolean, data: MoneyTransferDailySummary[] }
  */
-export default defineEventHandler(async () => {
+export default defineEventHandler(async (event) => {
+  await requireServerAuth(event)
   try {
     await getMoneyTransferRepository().init()
 

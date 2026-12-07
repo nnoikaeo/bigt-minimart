@@ -1,4 +1,5 @@
 import { ref, reactive } from 'vue'
+import { getApiFetch } from '~/utils/api-fetch'
 
 // Cashier type
 export interface Cashier {
@@ -124,7 +125,7 @@ export const useDailySales = () => {
     error.value = ''
     try {
       logger.log('Fetching daily sales entries...')
-      const response = await $fetch<ApiResponse<DailySalesEntry[]>>('/api/daily-sales')
+      const response = await getApiFetch()<ApiResponse<DailySalesEntry[]>>('/api/daily-sales')
       sales.value = response.data || []
       logger.table('Sales entries', sales.value)
     } catch (err: any) {
@@ -140,7 +141,7 @@ export const useDailySales = () => {
     error.value = ''
     try {
       logger.log('Fetching cashiers list...')
-      const response = await $fetch<ApiResponse<Cashier[]>>('/api/users?role=cashier')
+      const response = await getApiFetch()<ApiResponse<Cashier[]>>('/api/users?role=cashier')
       cashiers.value = response.data || []
       logger.table('Cashiers', cashiers.value)
     } catch (err: any) {
@@ -156,7 +157,7 @@ export const useDailySales = () => {
     error.value = ''
     try {
       logger.log('Creating sales entry', entry)
-      const response = await $fetch<ApiResponse<DailySalesEntry>>('/api/daily-sales', {
+      const response = await getApiFetch()<ApiResponse<DailySalesEntry>>('/api/daily-sales', {
         method: 'POST',
         body: entry,
       })
@@ -179,7 +180,7 @@ export const useDailySales = () => {
     error.value = ''
     try {
       logger.log(`Updating sales entry ${id}`, entry)
-      const response = await $fetch<ApiResponse<DailySalesEntry>>(`/api/daily-sales/${id}`, {
+      const response = await getApiFetch()<ApiResponse<DailySalesEntry>>(`/api/daily-sales/${id}`, {
         method: 'PUT',
         body: entry,
       })
@@ -202,7 +203,7 @@ export const useDailySales = () => {
     error.value = ''
     try {
       logger.log(`Deleting sales entry ${id}`)
-      const response = await $fetch<ApiResponse<void>>(`/api/daily-sales/${id}`, {
+      const response = await getApiFetch()<ApiResponse<void>>(`/api/daily-sales/${id}`, {
         method: 'DELETE',
       })
       if (response.success) {

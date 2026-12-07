@@ -4,7 +4,8 @@
  * can be turned into a 500 by the catch — BUG-058), and routes that change a day's
  * data check the day status (BUG-037). Routes that read and then write run their body in
  * repo.runInTransaction, with the day-status check inside the unit (launch plan PR 2–3).
- * GET routes are intentionally not checked.
+ * Every other route — GETs included — requires login too (launch plan PR 5, D6): see the
+ * "every API route" block at the end.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
@@ -92,7 +93,7 @@ describe('finance write routes require login, role and day status', () => {
 
 /**
  * Daily Sales (launch plan PR 4): routes that read then write run their body in
- * runInTransaction. Login / role checks for these routes come with PR 5.
+ * runInTransaction. Login + permission checks: see "every API route" below (PR 5).
  */
 describe('daily-sales write routes run in runInTransaction', () => {
   const dir = join(ROOT, 'daily-sales')
@@ -108,4 +109,67 @@ describe('daily-sales write routes run in runInTransaction', () => {
       expect(readFileSync(join(dir, key), 'utf-8')).toContain('getSalesRepository().runInTransaction(')
     })
   }
+})
+
+/**
+ * Every route under server/api checks login before its `try` (launch plan PR 5, D6), so no
+ * route answers without a verified ID token:
+ * - GET routes: `await requireServerAuth(event)` (any signed-in user) or a stricter check
+ * - MT / BP write routes: the finance block above
+ * - other write routes: the check listed in OTHER_WRITE_ROUTES
+ */
+const OTHER_WRITE_ROUTES: Record<string, string> = {
+  'access-control/roles/[id]/permissions.put.ts': 'requireServerRole(event, ADMIN_ROLES)',
+  'access-control/users/index.post.ts': 'requireServerRole(event, ADMIN_ROLES)',
+  'access-control/users/[id].put.ts': 'requireServerRole(event, ADMIN_ROLES)',
+  'access-control/users/[id].delete.ts': 'requireServerRole(event, ADMIN_ROLES)',
+  'admin/migrate-bill-payment-status.post.ts': 'requireServerRole(event, ADMIN_ROLES)',
+  'settings/money-transfer-fees.put.ts': 'requireServerRole(event, ADMIN_ROLES)',
+  'settings/bill-payment-fees.put.ts': 'requireServerRole(event, ADMIN_ROLES)',
+  'sidebar/pages/[pageKey].put.ts': 'requireServerRole(event, ADMIN_ROLES)',
+  'users/index.post.ts': 'requireServerRole(event, ADMIN_ROLES)',
+  'users/[id].put.ts': 'requireServerRole(event, ADMIN_ROLES)',
+  'users/[id].delete.ts': 'requireServerRole(event, ADMIN_ROLES)',
+  'daily-sales/index.post.ts': 'requireServerPermission(event, PERMISSIONS.CREATE_SALES)',
+  'daily-sales/[id].put.ts': 'requireServerPermission(event, PERMISSIONS.EDIT_SALES)',
+  'daily-sales/[id].delete.ts': 'requireServerPermission(event, PERMISSIONS.DELETE_SALES)',
+  'daily-sales/[id]/approve.post.ts': 'requireServerPermission(event, PERMISSIONS.APPROVE_SALES)',
+}
+
+const ANY_GUARD = /await requireServer(Auth|Role|Permission)\(event/
+
+describe('every API route requires login before its try', () => {
+  const all = listFiles(ROOT).filter(f => f.endsWith('.ts'))
+
+  for (const file of all) {
+    const key = relative(ROOT, file).replace(/\\/g, '/')
+    const source = readFileSync(file, 'utf-8')
+    const firstTry = source.indexOf('try {')
+    const beforeTry = (index: number) => firstTry === -1 || index < firstTry
+    const isFinance = SERVICES.some(s => key.startsWith(`${s}/`))
+
+    if (!WRITE_ROUTE.test(file)) {
+      it(`${key} checks login before try`, () => {
+        const match = ANY_GUARD.exec(source)
+        expect(match, 'add `await requireServerAuth(event)` as the first line of the handler').not.toBeNull()
+        expect(beforeTry(match!.index)).toBe(true)
+      })
+      continue
+    }
+
+    if (isFinance) continue // checked in the finance block above
+
+    it(`${key} calls ${OTHER_WRITE_ROUTES[key] ?? '(not listed)'} before try`, () => {
+      const expected = OTHER_WRITE_ROUTES[key]
+      expect(expected, `add ${key} to OTHER_WRITE_ROUTES`).toBeDefined()
+      const call = source.indexOf(`await ${expected}`)
+      expect(call).toBeGreaterThan(-1)
+      expect(beforeTry(call)).toBe(true)
+    })
+  }
+
+  it('lists only routes that exist', () => {
+    const keys = all.map(f => relative(ROOT, f).replace(/\\/g, '/'))
+    for (const key of Object.keys(OTHER_WRITE_ROUTES)) expect(keys).toContain(key)
+  })
 })

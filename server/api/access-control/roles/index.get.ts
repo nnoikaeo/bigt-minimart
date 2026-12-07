@@ -4,8 +4,10 @@
  */
 
 import { getAccessControlRepository } from '~/server/utils/repositories'
+import { requireServerAuth } from '~/server/utils/serverAuth'
 
 export default defineEventHandler(async (event) => {
+  await requireServerAuth(event)
   try {
     const repository = getAccessControlRepository()
     const roles = await repository.getAllRoles()

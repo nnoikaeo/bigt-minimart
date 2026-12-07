@@ -15,7 +15,6 @@
  */
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import { $fetch } from 'ofetch'
 import { ROLE_PERMISSIONS } from '~/types/permissions'
 import type {
   User,
@@ -25,6 +24,7 @@ import type {
   Permission,
   RolePermission,
 } from '~/types/access-control'
+import { getApiFetch } from '~/utils/api-fetch'
 
 export const useAccessControlStore = defineStore('accessControl', () => {
   // =========================================================================
@@ -124,7 +124,7 @@ export const useAccessControlStore = defineStore('accessControl', () => {
       console.log('[AccessControl Store] fetchUsers called')
       console.log('[AccessControl Store] Using ofetch directly')
       
-      const response = await $fetch<{
+      const response = await getApiFetch()<{
         success: boolean
         data: User[]
         count: number
@@ -151,7 +151,7 @@ export const useAccessControlStore = defineStore('accessControl', () => {
    */
   const createUser = async (input: CreateUserInput) => {
     try {
-      const response = await $fetch<{
+      const response = await getApiFetch()<{
         success: boolean
         data: User
         message?: string
@@ -177,7 +177,7 @@ export const useAccessControlStore = defineStore('accessControl', () => {
    */
   const updateUser = async (uid: string, input: UpdateUserInput) => {
     try {
-      const response = await $fetch<{
+      const response = await getApiFetch()<{
         success: boolean
         data: User
         message?: string
@@ -206,7 +206,7 @@ export const useAccessControlStore = defineStore('accessControl', () => {
    */
   const deleteUser = async (uid: string) => {
     try {
-      const response = await $fetch<{
+      const response = await getApiFetch()<{
         success: boolean
         message?: string
       }>(`/api/access-control/users/${uid}`, {
@@ -239,7 +239,7 @@ export const useAccessControlStore = defineStore('accessControl', () => {
       console.log('[AccessControl Store] fetchRoles called')
       console.log('[AccessControl Store] Using ofetch directly')
       
-      const response = await $fetch<{
+      const response = await getApiFetch()<{
         success: boolean
         data: Role[]
         count: number
@@ -275,7 +275,7 @@ export const useAccessControlStore = defineStore('accessControl', () => {
       console.log('[AccessControl Store] fetchPermissions called')
       console.log('[AccessControl Store] Using ofetch directly')
       
-      const response = await $fetch<{
+      const response = await getApiFetch()<{
         success: boolean
         data: Permission[]
         count: number
@@ -304,7 +304,7 @@ export const useAccessControlStore = defineStore('accessControl', () => {
     loading.value = true
     error.value = ''
     try {
-      const response = await $fetch<{
+      const response = await getApiFetch()<{
         success: boolean
         data: RolePermission
       }>(`/api/access-control/roles/${roleId}/permissions`, {
@@ -332,7 +332,7 @@ export const useAccessControlStore = defineStore('accessControl', () => {
     permissions: Record<string, boolean>,
   ) => {
     try {
-      const response = await $fetch<{
+      const response = await getApiFetch()<{
         success: boolean
         data: RolePermission
         message?: string

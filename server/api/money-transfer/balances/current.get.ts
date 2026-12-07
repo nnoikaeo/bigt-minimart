@@ -1,5 +1,6 @@
 ﻿import { getMoneyTransferRepository } from '~/server/utils/repositories'
 import { todayISO } from '~/utils/date'
+import { requireServerAuth } from '~/server/utils/serverAuth'
 /**
  * GET /api/money-transfer/balances/current
  *
@@ -10,6 +11,7 @@ import { todayISO } from '~/utils/date'
  */
 
 export default defineEventHandler(async (event) => {
+  await requireServerAuth(event)
   try {
     // Initialize repository
     await getMoneyTransferRepository().init()

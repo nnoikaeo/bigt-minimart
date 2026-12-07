@@ -7,6 +7,7 @@ import { z } from 'zod'
 import { getAccessControlRepository } from '~/server/utils/repositories'
 import { rolesWithPrimary, toUserView } from '~/server/utils/user-view'
 import type { UpdateUserInput } from '~/types/access-control'
+import { ADMIN_ROLES, requireServerRole } from '~/server/utils/serverAuth'
 
 const updateUserSchema = z.object({
   displayName: z.string().min(2).optional(),
@@ -16,6 +17,7 @@ const updateUserSchema = z.object({
 })
 
 export default defineEventHandler(async (event) => {
+  await requireServerRole(event, ADMIN_ROLES)
   const id = getRouterParam(event, 'id')
   if (!id) {
     throw createError({
