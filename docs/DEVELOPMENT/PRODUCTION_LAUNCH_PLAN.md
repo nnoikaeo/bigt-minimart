@@ -1,6 +1,6 @@
 # Production Launch Plan — API server + Firestore
 
-**Status**: 🔄 In progress — D1–D6 decided (Owner, Nov 30, 2026). PR 1 merged (#184); PR 2 merged (#186); PR 3 merged (#188); PR 4 in review; next: PR 5.
+**Status**: 🔄 In progress — D1–D6 decided (Owner, Nov 30, 2026). PR 1 merged (#184); PR 2 merged (#186); PR 3 merged (#188); PR 4 merged (#195); next: PR 5.
 **Created**: Nov 30, 2026, after release #181
 **Related**: [DEPLOYMENT.md](./DEPLOYMENT.md) · [CI_CD.md](./CI_CD.md) · [FIREBASE.md](../TECHNICAL/FIREBASE.md) · [server/repositories/README.md](../../server/repositories/README.md)
 
@@ -119,7 +119,7 @@ Two more problems become real once the server runs on the internet:
 - MT JSON `addTransaction` now reads the clock once, so `createdAt === updatedAt`. This was a flaky PR 2 assertion.
 - Smoke test of the built server on the emulator, seeded with `public/data`: GET summaries / transactions / balances / previous / favorites return the same data as JSON, and POST without a token returns 401.
 
-### PR 4 — Daily Sales + users/sidebar on Firestore; clean up — 🔄 in review (Dec 8, 2026)
+### PR 4 — Daily Sales + users/sidebar on Firestore; clean up — ✅ merged #195 (Dec 8, 2026)
 - Move `sales-firestore.repository.ts` to `firebase-admin`.
 - Back `users/*` and `sidebar` with Access Control instead of mock data.
 - Remove `admin/test-endpoint`.
