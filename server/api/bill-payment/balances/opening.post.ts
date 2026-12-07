@@ -15,20 +15,22 @@ const schema = z.object({
 export default defineEventHandler(async (event) => {
   const authUser = await requireServerRole(event, FINANCE_ROLES.manager)
   try {
-    await getBillPaymentRepository().init()
-
     const body = await readBody(event)
     const { date, amount, source } = schema.parse(body)
-    assertDayStatus('record', (await getBillPaymentRepository().getDailySummary(date))?.workflowStatus)
 
-    const balance = await getBillPaymentRepository().setOpeningBalance(date, amount, source, authUser.uid)
+    // One unit of work: the day-status check, balance and summary writes commit together
+    return await getBillPaymentRepository().runInTransaction(async (repo) => {
+      assertDayStatus('record', (await repo.getDailySummary(date))?.workflowStatus)
 
-    // The day's summary starts with real work (opening balance / first transaction), not on page view
-    if (!(await getBillPaymentRepository().getDailySummary(date))) {
-      await getBillPaymentRepository().createDailySummary(date)
-    }
+      const balance = await repo.setOpeningBalance(date, amount, source, authUser.uid)
 
-    return { success: true, data: balance }
+      // The day's summary starts with real work (opening balance / first transaction), not on page view
+      if (!(await repo.getDailySummary(date))) {
+        await repo.createDailySummary(date)
+      }
+
+      return { success: true, data: balance }
+    })
   } catch (error: any) {
     if (error instanceof z.ZodError) {
       throw createError({ statusCode: 400, message: 'Invalid input', data: error.issues })

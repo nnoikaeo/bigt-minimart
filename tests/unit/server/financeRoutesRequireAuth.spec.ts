@@ -2,7 +2,9 @@
  * Guard: every write route (POST / PUT / DELETE / PATCH) of the finance services
  * checks login + role with requireServerRole BEFORE its `try` (a check inside `try`
  * can be turned into a 500 by the catch — BUG-058), and routes that change a day's
- * data check the day status (BUG-037). GET routes are intentionally not checked.
+ * data check the day status (BUG-037). Routes that read and then write run their body in
+ * repo.runInTransaction, with the day-status check inside the unit (launch plan PR 2–3).
+ * GET routes are intentionally not checked.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
@@ -15,23 +17,26 @@ const WRITE_ROUTE = /\.(post|put|delete|patch)\.ts$/
 type Role = 'manager' | 'auditor' | 'owner'
 type DayAction = 'record' | 'step1' | 'step2' | 'audit' | 'approve' | null
 
-/** Route (relative to the service folder) → required role group + day-status action */
-const EXPECTED: Record<string, { role: Role; day: DayAction }> = {
-  'balances/opening.post.ts': { role: 'manager', day: 'record' },
-  'favorites/index.post.ts': { role: 'manager', day: null },
-  'favorites/[id].put.ts': { role: 'manager', day: null },
-  'favorites/[id].delete.ts': { role: 'manager', day: null },
-  'summaries/[date]/init.post.ts': { role: 'manager', day: null },
-  'summaries/[date]/complete-step1.post.ts': { role: 'manager', day: 'step1' },
-  'summaries/[date]/complete-step2.post.ts': { role: 'manager', day: 'step2' },
-  'summaries/[date]/audit.post.ts': { role: 'auditor', day: 'audit' },
-  'summaries/[date]/approve.post.ts': { role: 'owner', day: 'approve' },
-  'transactions/index.post.ts': { role: 'manager', day: 'record' },
-  'transactions/[id].put.ts': { role: 'manager', day: 'record' },
-  'transactions/[id].delete.ts': { role: 'manager', day: 'record' },
-  'transactions/[id]/complete.post.ts': { role: 'manager', day: 'record' },
-  'transactions/[id]/status.put.ts': { role: 'manager', day: 'record' },
-  'migrate-status.post.ts': { role: 'owner', day: null }, // bill-payment only
+/**
+ * Route (relative to the service folder) → required role group + day-status action +
+ * whether it reads then writes (must use runInTransaction)
+ */
+const EXPECTED: Record<string, { role: Role; day: DayAction; unit: boolean }> = {
+  'balances/opening.post.ts': { role: 'manager', day: 'record', unit: true },
+  'favorites/index.post.ts': { role: 'manager', day: null, unit: true },
+  'favorites/[id].put.ts': { role: 'manager', day: null, unit: false },
+  'favorites/[id].delete.ts': { role: 'manager', day: null, unit: false },
+  'summaries/[date]/init.post.ts': { role: 'manager', day: null, unit: true },
+  'summaries/[date]/complete-step1.post.ts': { role: 'manager', day: 'step1', unit: true },
+  'summaries/[date]/complete-step2.post.ts': { role: 'manager', day: 'step2', unit: true },
+  'summaries/[date]/audit.post.ts': { role: 'auditor', day: 'audit', unit: true },
+  'summaries/[date]/approve.post.ts': { role: 'owner', day: 'approve', unit: true },
+  'transactions/index.post.ts': { role: 'manager', day: 'record', unit: true },
+  'transactions/[id].put.ts': { role: 'manager', day: 'record', unit: true },
+  'transactions/[id].delete.ts': { role: 'manager', day: 'record', unit: true },
+  'transactions/[id]/complete.post.ts': { role: 'manager', day: 'record', unit: true },
+  'transactions/[id]/status.put.ts': { role: 'manager', day: 'record', unit: true },
+  'migrate-status.post.ts': { role: 'owner', day: null, unit: true }, // bill-payment only
 }
 
 function listFiles(dir: string): string[] {
@@ -70,6 +75,16 @@ describe('finance write routes require login, role and day status', () => {
       it(`${name} ${expected.day ? `checks day status '${expected.day}'` : 'has no day-status check'}`, () => {
         if (expected.day) expect(source).toContain(`assertDayStatus('${expected.day}'`)
         else expect(source).not.toContain('assertDayStatus(')
+      })
+
+      it(`${name} ${expected.unit ? 'runs its body in runInTransaction' : 'is a single repository call'}`, () => {
+        const unit = source.indexOf('.runInTransaction(')
+        if (!expected.unit) {
+          expect(unit).toBe(-1)
+          return
+        }
+        expect(unit).toBeGreaterThan(-1)
+        if (expected.day) expect(source.indexOf('assertDayStatus(')).toBeGreaterThan(unit)
       })
     }
   }

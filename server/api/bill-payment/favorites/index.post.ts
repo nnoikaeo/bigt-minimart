@@ -16,23 +16,23 @@ export default defineEventHandler(async (event) => {
       throw createError({ statusCode: 400, statusMessage: 'label is required' })
     }
 
-    const repo = getBillPaymentRepository()
-    await repo.init()
+    // One unit of work: the next order in the tab is read and the favorite added together
+    const created = await getBillPaymentRepository().runInTransaction(async (repo) => {
+      const tabItems = await repo.getFavoritesByTab(tab as 1 | 2 | 3 | 4 | 5)
+      const nextOrder = tabItems.length + 1
 
-    const tabItems = await repo.getFavoritesByTab(tab as 1 | 2 | 3 | 4 | 5)
-    const nextOrder = tabItems.length + 1
+      const data: Omit<BillPaymentFavorite, 'id' | 'createdAt'> = {
+        tab: tab as 1 | 2 | 3 | 4 | 5,
+        order: nextOrder,
+        label: body.label.trim(),
+        customerName: body.customerName?.trim() || undefined,
+        billType: body.billType || undefined,
+        defaultAmount: body.defaultAmount ? Number(body.defaultAmount) : undefined,
+        defaultCommission: body.defaultCommission ? Number(body.defaultCommission) : undefined,
+      }
 
-    const data: Omit<BillPaymentFavorite, 'id' | 'createdAt'> = {
-      tab: tab as 1 | 2 | 3 | 4 | 5,
-      order: nextOrder,
-      label: body.label.trim(),
-      customerName: body.customerName?.trim() || undefined,
-      billType: body.billType || undefined,
-      defaultAmount: body.defaultAmount ? Number(body.defaultAmount) : undefined,
-      defaultCommission: body.defaultCommission ? Number(body.defaultCommission) : undefined,
-    }
-
-    const created = await repo.addFavorite(data)
+      return repo.addFavorite(data)
+    })
     return { success: true, data: created }
   } catch (error: any) {
     if (error.statusCode) throw error

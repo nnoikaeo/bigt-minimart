@@ -6,8 +6,8 @@
  * - `json` (default) — public/data/*.json, local development
  * - `firestore`      — Firestore through firebase-admin (deployed environments, emulator)
  *
- * Firestore is implemented for Access Control, Settings and Money Transfer. Bill Payment and
- * Daily Sales still use JSON in both modes until PR 3 / 4 (a warning is logged once).
+ * Firestore is implemented for Access Control, Settings, Money Transfer and Bill Payment.
+ * Daily Sales still uses JSON in both modes until PR 4 (a warning is logged once).
  *
  * The Admin SDK (server/utils/firebase-admin.ts) is imported only on the first Firestore call,
  * so DATA_BACKEND=json behaves exactly as before.
@@ -24,6 +24,8 @@ import { moneyTransferJsonRepository } from '~/server/repositories/money-transfe
 import { MoneyTransferFirestoreRepository } from '~/server/repositories/money-transfer-firestore.repository'
 import type { IMoneyTransferRepository } from '~/types/repositories'
 import { billPaymentJsonRepository } from '~/server/repositories/bill-payment-json.repository'
+import { BillPaymentFirestoreRepository } from '~/server/repositories/bill-payment-firestore.repository'
+import type { IBillPaymentRepository } from '~/types/bill-payment'
 import { salesJsonRepository } from '~/server/repositories/sales-json.repository'
 
 export type DataBackend = 'json' | 'firestore'
@@ -93,8 +95,10 @@ export function getMoneyTransferRepository(): IMoneyTransferRepository {
     : moneyTransferJsonRepository
 }
 
-export function getBillPaymentRepository(): typeof billPaymentJsonRepository {
-  return jsonUntilMigrated('Bill Payment', 'PR 3', billPaymentJsonRepository)
+export function getBillPaymentRepository(): IBillPaymentRepository {
+  return getDataBackend() === 'firestore'
+    ? once('bill-payment:firestore', () => new BillPaymentFirestoreRepository(adminDb))
+    : billPaymentJsonRepository
 }
 
 export function getSalesRepository(): typeof salesJsonRepository {

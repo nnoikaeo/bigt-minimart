@@ -36,28 +36,29 @@ const schema = z.object({
 export default defineEventHandler(async (event) => {
   const authUser = await requireServerRole(event, FINANCE_ROLES.auditor)
   try {
-    await getBillPaymentRepository().init()
-
     const date = event.context.params?.date
     if (!date) throw createError({ statusCode: 400, message: 'Date required' })
 
     const body = await readBody(event)
     const validated = schema.parse(body)
 
-    const summary = await getBillPaymentRepository().getDailySummary(date)
-    if (!summary) throw createError({ statusCode: 404, message: `No summary for ${date}` })
-    assertDayStatus('audit', summary.workflowStatus)
-    if (!summary.step2CompletedAt) {
-      throw createError({ statusCode: 400, message: 'Step 2 must be completed before audit' })
-    }
+    // One unit of work: the day-status check and the audit commit together
+    return await getBillPaymentRepository().runInTransaction(async (repo) => {
+      const summary = await repo.getDailySummary(date)
+      if (!summary) throw createError({ statusCode: 404, message: `No summary for ${date}` })
+      assertDayStatus('audit', summary.workflowStatus)
+      if (!summary.step2CompletedAt) {
+        throw createError({ statusCode: 400, message: 'Step 2 must be completed before audit' })
+      }
 
-    const updatedSummary = await getBillPaymentRepository().submitAudit(date, {
-      ...validated,
-      auditedBy: authUser.uid,
-      auditedByName: authUser.name ?? 'Auditor',
+      const updatedSummary = await repo.submitAudit(date, {
+        ...validated,
+        auditedBy: authUser.uid,
+        auditedByName: authUser.name ?? 'Auditor',
+      })
+
+      return { success: true, data: updatedSummary, message: 'Audit submitted.' }
     })
-
-    return { success: true, data: updatedSummary, message: 'Audit submitted.' }
   } catch (error: any) {
     if (error instanceof z.ZodError) {
       throw createError({ statusCode: 400, message: 'Invalid input', data: error.issues })
