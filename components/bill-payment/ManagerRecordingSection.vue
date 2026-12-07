@@ -479,18 +479,18 @@ async function handleSaveFavorite() {
   isSavingFavorite.value = true
   errorMessage.value = ''
   try {
-    const data = {
-      tab: favTab.value,
-      order: favTabItems.value.length + 1,
+    const fields = {
       label: favFormData.value.label.trim(),
       billType: (favFormData.value.billType as BillPaymentFavorite['billType']) || undefined,
       defaultAmount: favFormData.value.amountMode === 'fixed' ? Number(favFormData.value.defaultAmount) : undefined,
     }
     if (favMode.value === 'edit' && editingFavoriteId.value) {
-      await store.updateFavorite(editingFavoriteId.value, data)
+      // Editing keeps the favorite's tab and place in the tab (BUG-061)
+      await store.updateFavorite(editingFavoriteId.value, fields)
       successMessage.value = 'แก้ไข Favorite สำเร็จ'
     } else {
-      await store.addFavorite(data)
+      // The server puts a new favorite last in the tab
+      await store.addFavorite({ ...fields, tab: favTab.value, order: favTabItems.value.length + 1 })
       successMessage.value = 'เพิ่ม Favorite สำเร็จ'
     }
     favMode.value = 'manage'

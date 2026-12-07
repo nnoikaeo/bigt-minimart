@@ -1,4 +1,5 @@
 import { getMoneyTransferRepository } from '~/server/utils/repositories'
+import { nextFavoriteOrder } from '~/server/utils/favorites'
 import { requireServerRole } from '~/server/utils/serverAuth'
 import { FINANCE_ROLES } from '~/server/utils/financeGuards'
 import type { FavoriteTransfer } from '~/types/repositories'
@@ -26,7 +27,7 @@ export default defineEventHandler(async (event) => {
     // One unit of work: the next order in the tab is read and the favorite added together
     const created = await getMoneyTransferRepository().runInTransaction(async (repo) => {
       const tabItems = await repo.getFavoritesByTab(tab as 1 | 2 | 3 | 4 | 5)
-      const nextOrder = tabItems.length + 1
+      const nextOrder = nextFavoriteOrder(tabItems) // always last, even after a delete (BUG-061)
 
       const data: Omit<FavoriteTransfer, 'id' | 'createdAt'> = {
         tab: tab as 1 | 2 | 3 | 4 | 5,

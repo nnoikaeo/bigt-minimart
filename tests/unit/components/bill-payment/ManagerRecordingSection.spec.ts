@@ -402,4 +402,45 @@ describe('ManagerRecordingSection', () => {
       expect(wrapper.text()).toContain(`ส่งกลับให้แก้ไข — ${sender} ส่งคืน`)
     })
   })
+
+  // ─── Favorites: save keeps the tab order (BUG-061) ──────────────────────────
+
+  describe('saving a favorite (BUG-061)', () => {
+    const FAV = { id: 'bpfav-1', tab: 1, order: 1, label: 'ค่าไฟ', billType: 'utility', defaultAmount: 500, createdAt: '2026-04-01T00:00:00.000Z' }
+
+    function setup() {
+      const pinia = createTestingPinia({ createSpy: vi.fn })
+      const wrapper = mount(ManagerRecordingSection, {
+        props: DEFAULT_PROPS,
+        global: { plugins: [pinia], ...globalConfig },
+      })
+      const store = useBillPaymentStore(pinia)
+      store.favorites = [FAV, { ...FAV, id: 'bpfav-2', order: 2, label: 'ค่าน้ำ' }, { ...FAV, id: 'bpfav-3', order: 3, label: 'ค่าเน็ต' }]
+      return { wrapper, store }
+    }
+
+    it('edit sends only the edited fields — no tab / order, so the favorite keeps its place', async () => {
+      const { wrapper, store } = setup()
+      wrapper.vm.startEditFavorite(FAV)
+      wrapper.vm.favFormData.label = 'ค่าไฟ (แก้ไข)'
+      await wrapper.vm.handleSaveFavorite()
+
+      expect(store.updateFavorite).toHaveBeenCalledTimes(1)
+      const [id, data] = store.updateFavorite.mock.calls[0]
+      expect(id).toBe('bpfav-1')
+      expect(data).toEqual({ label: 'ค่าไฟ (แก้ไข)', billType: 'utility', defaultAmount: 500 })
+      expect(data).not.toHaveProperty('order')
+      expect(data).not.toHaveProperty('tab')
+    })
+
+    it('add still sends the tab', async () => {
+      const { wrapper, store } = setup()
+      wrapper.vm.favMode = 'add'
+      wrapper.vm.favFormData = { label: 'ใหม่', billType: 'telecom', amountMode: 'variable', defaultAmount: '' }
+      await wrapper.vm.handleSaveFavorite()
+
+      expect(store.addFavorite).toHaveBeenCalledWith(expect.objectContaining({ tab: 1, label: 'ใหม่', billType: 'telecom' }))
+      expect(store.updateFavorite).not.toHaveBeenCalled()
+    })
+  })
 })
