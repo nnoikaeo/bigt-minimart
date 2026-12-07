@@ -1,6 +1,6 @@
 # Production Launch Plan — API server + Firestore
 
-**Status**: 🔄 In progress — D1–D6 decided (Owner, Nov 30, 2026). PR 1 merged (#184); PR 2 merged (#186); PR 3 merged (#188); PR 4 merged (#195); PR 5 in review; next: PR 6.
+**Status**: 🔄 In progress — D1–D6 decided (Owner, Nov 30, 2026). PR 1 merged (#184); PR 2 merged (#186); PR 3 merged (#188); PR 4 merged (#195); PR 5 merged (#197); next: PR 6.
 **Created**: Nov 30, 2026, after release #181
 **Related**: [DEPLOYMENT.md](./DEPLOYMENT.md) · [CI_CD.md](./CI_CD.md) · [FIREBASE.md](../TECHNICAL/FIREBASE.md) · [server/repositories/README.md](../../server/repositories/README.md)
 
@@ -134,7 +134,7 @@ Two more problems become real once the server runs on the internet:
 - `admin/test-endpoint` removed. `admin/seed-firestore` stays until PR 5.
 - Tests: `salesRepository.contract.spec.ts` (14 cases × JSON + Firestore): reads, copies, date range, status, add / update / delete + validation, reads after writes in one unit, rollback, 5 concurrent approvals (one wins), round trip of the real `daily-sales.json`. `userView.spec.ts` for the users mapping. Smoke test of the built server, JSON and emulator seeded with `public/data`: GET daily-sales list / by id / unknown id 404, users by role / by id / 404, sidebar menu; test-endpoint 404.
 
-### PR 5 — Server runtime + security — 🔄 in review
+### PR 5 — Server runtime + security — ✅ merged #197 (Dec 8, 2026)
 - `nuxt.config.ts`:
   - `nitro.preset = 'firebase'`
   - `firebase: { gen: 2, nodeVersion: '20', serverFunctionName: 'nuxtServer', httpsOptions: { region: 'asia-southeast1' } }`
