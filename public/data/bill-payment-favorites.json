@@ -2,7 +2,7 @@
   {
     "tab": 1,
     "order": 2,
-    "label": "ค่าไฟน้ำทดสอบ",
+    "label": "ค่าไฟน้ำทดสอบ (แก้)",
     "billType": "loan",
     "defaultAmount": 1500,
     "id": "bpfav-1792414480441-hqaw1ifgy",
@@ -10,10 +10,19 @@
   },
   {
     "tab": 1,
-    "order": 4,
-    "label": "ทดสอบ 01 (แก้ไข)",
-    "billType": "utility",
-    "id": "bpfav-1796660328661-gc9ebcmwc",
-    "createdAt": "2026-12-07T16:18:48.661Z"
+    "order": 5,
+    "label": "ทดสอบ 03",
+    "billType": "telecom",
+    "defaultAmount": 500,
+    "id": "bpfav-1796664112916-0p5gglybp",
+    "createdAt": "2026-12-07T17:21:52.916Z"
+  },
+  {
+    "tab": 1,
+    "order": 6,
+    "label": "ทดสอบ 04",
+    "billType": "other",
+    "id": "bpfav-1796664308051-dezvgpnfh",
+    "createdAt": "2026-12-07T17:25:08.051Z"
   }
 ]
