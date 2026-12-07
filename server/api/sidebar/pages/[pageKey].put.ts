@@ -7,8 +7,10 @@
  */
 
 import { getAccessControlRepository } from '~/server/utils/repositories'
+import { ADMIN_ROLES, requireServerRole } from '~/server/utils/serverAuth'
 
 export default defineEventHandler(async (event) => {
+  await requireServerRole(event, ADMIN_ROLES)
   try {
     // TODO: Add requireAuth middleware in production
     // const user = await requireAuth(event)

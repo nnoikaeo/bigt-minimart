@@ -9,6 +9,7 @@
  * Data is persisted via API (JSON file on server).
  */
 import { defineStore } from 'pinia'
+import { getApiFetch } from '~/utils/api-fetch'
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -150,7 +151,7 @@ export const useDailyRecordSettingsStore = defineStore('daily-record-settings', 
       this.isLoading = true
       this.error = null
       try {
-        const response = await $fetch<{ success: boolean; data: MoneyTransferFeeConfig }>(
+        const response = await getApiFetch()<{ success: boolean; data: MoneyTransferFeeConfig }>(
           '/api/settings/money-transfer-fees'
         )
         if (response.success) {
@@ -175,7 +176,7 @@ export const useDailyRecordSettingsStore = defineStore('daily-record-settings', 
       this.error = null
       this.successMessage = null
       try {
-        const response = await $fetch<{ success: boolean; data: MoneyTransferFeeConfig }>(
+        const response = await getApiFetch()<{ success: boolean; data: MoneyTransferFeeConfig }>(
           '/api/settings/money-transfer-fees',
           {
             method: 'PUT',
@@ -208,7 +209,7 @@ export const useDailyRecordSettingsStore = defineStore('daily-record-settings', 
       this.isLoading = true
       this.error = null
       try {
-        const response = await $fetch<{ success: boolean; data: BillPaymentFeeConfig }>(
+        const response = await getApiFetch()<{ success: boolean; data: BillPaymentFeeConfig }>(
           '/api/settings/bill-payment-fees'
         )
         if (response.success) {
@@ -231,7 +232,7 @@ export const useDailyRecordSettingsStore = defineStore('daily-record-settings', 
       this.error = null
       this.successMessage = null
       try {
-        const response = await $fetch<{ success: boolean; data: BillPaymentFeeConfig }>(
+        const response = await getApiFetch()<{ success: boolean; data: BillPaymentFeeConfig }>(
           '/api/settings/bill-payment-fees',
           {
             method: 'PUT',

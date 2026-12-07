@@ -26,6 +26,7 @@
  */
 
 import { z } from 'zod'
+import { ADMIN_ROLES, requireServerRole } from '~/server/utils/serverAuth'
 
 const bodySchema = z.object({
   dryRun: z.boolean().default(true),
@@ -86,30 +87,8 @@ interface MigrationResult {
 }
 
 export default defineEventHandler(async (event) => {
-  // ── Auth: require owner role ──────────────────────────────────────────
-  const { requireServerAuth } = await import('~/server/utils/serverAuth')
-  const user = await requireServerAuth(event)
-
-  // In production, verify role from Firestore user record
-  // In dev mode, allow dev-unverified to proceed
-  if (user.uid !== 'dev-unverified') {
-    try {
-      const { adminDb } = await import('~/server/utils/firebase-admin')
-      const userDoc = await adminDb.collection('users').doc(user.uid).get()
-      const userData = userDoc.data()
-      const userRole = userData?.primaryRole || userData?.role
-
-      if (userRole !== 'owner') {
-        throw createError({
-          statusCode: 403,
-          message: 'Migration requires owner role',
-        })
-      }
-    } catch (err: unknown) {
-      if (err && typeof err === 'object' && 'statusCode' in err) throw err
-      console.warn('[migrate] Could not verify role from Firestore, proceeding with caution')
-    }
-  }
+  // ── Auth: owner only (roles from the users list; fails closed) ───────
+  await requireServerRole(event, ADMIN_ROLES)
 
   // ── Parse body ────────────────────────────────────────────────────────
   const body = await readBody(event)

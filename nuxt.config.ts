@@ -62,9 +62,17 @@ export default defineNuxtConfig({
   // Pages - Enable auto-routing
   pages: true,
 
-  // Nitro - Configure for Firebase Node server
+  // Nitro - the server runs as the Cloud Function `nuxtServer` (2nd gen); firebase.json rewrites
+  // every Hosting path to it (docs/DEVELOPMENT/PRODUCTION_LAUNCH_PLAN.md, D1 + D3).
+  // Option names: nitropack/dist/presets/firebase/types.d.ts. `nuxt dev` is not affected.
   nitro: {
-    preset: 'node-server',
+    preset: 'firebase',
+    firebase: {
+      gen: 2,
+      nodeVersion: '20',
+      serverFunctionName: 'nuxtServer',
+      httpsOptions: { region: 'asia-southeast1' },
+    },
     prerender: {
       crawlLinks: false,
       routes: ['/'],
@@ -73,8 +81,8 @@ export default defineNuxtConfig({
 
   // Runtime Config - Auto-load from .env files
   runtimeConfig: {
-    // Private keys (server-only)
-    firebaseServiceAccount: process.env.FIREBASE_SERVICE_ACCOUNT || '{}',
+    // The Admin SDK key is read at runtime by server/utils/firebase-admin-options.ts
+    // (FIREBASE_SERVICE_ACCOUNT or firebase-service-account.json) — never baked into the build.
 
     // Public keys (client + server) - Load from environment variables
     public: {

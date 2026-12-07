@@ -1,9 +1,11 @@
 import { getBillPaymentRepository } from '~/server/utils/repositories'
+import { requireServerAuth } from '~/server/utils/serverAuth'
 
 /**
  * GET /api/bill-payment/balances/previous?date=YYYY-MM-DD
  */
 export default defineEventHandler(async (event) => {
+  await requireServerAuth(event)
   try {
     await getBillPaymentRepository().init()
 

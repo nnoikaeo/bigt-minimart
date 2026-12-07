@@ -49,6 +49,10 @@ Firestore notes:
   `settings.repository.ts`.
 - `/api/users/*` (single-role view for `pages/admin/users.vue`) and `/api/sidebar/*` read and
   write through the Access Control repository; there is no other user store.
+- `seed.ts` (`seedConfiguration`, `seedTestData`, `deleteTestData`) puts `public/data` into Firestore
+  with the `seed*` functions of each repository — used by `npm run seed:firestore`
+  (`scripts/seed-firestore.ts`, see `docs/TECHNICAL/FIREBASE.md`). Only relative value imports there:
+  the script runs with `tsx`, outside Nuxt.
 
 ## 🔒 Units of work (`runInTransaction`)
 
@@ -100,6 +104,8 @@ export default defineEventHandler(async (event) => {
 - `npm run test:emulator` — starts the Firestore emulator (`firebase-tools` 14.2.0 via npx, needs
   Java 17), runs `vitest run contract` against JSON + Firestore, then stops the emulator.
   The emulator project is `demo-bigt-minimart`, which never touches the real project.
+  The same run covers the seed logic (`seed.contract.spec.ts`) and `firestore.rules`
+  (`firestoreRules.contract.spec.ts`).
 
 ## 🔁 Workflow send-back (`needs_correction`)
 
@@ -116,16 +122,19 @@ and the transactions, clears Step 2 / audit / owner decision and stores `correct
 
 Plan and order: [PRODUCTION_LAUNCH_PLAN.md](../../docs/DEVELOPMENT/PRODUCTION_LAUNCH_PLAN.md).
 Done: factory + Access Control + Settings (PR 1), Money Transfer (PR 2), Bill Payment (PR 3),
-Daily Sales + `/api/users` on Access Control (PR 4). Next: server runtime + security (PR 5). For each domain: Firestore repo on `firebase-admin`
+Daily Sales + `/api/users` on Access Control (PR 4), server runtime + security + seed script (PR 5).
+Next: CI deploys Functions + Hosting (PR 6). For each domain: Firestore repo on `firebase-admin`
 against the same interface, a contract test, then switch its getter in `server/utils/repositories.ts`.
 
 ## 🔐 Security
 
 - **JSON**: no built-in security — development only, not for production user data
-- **Firestore**: accessed only by the server through the Admin SDK; client rules are tightened in PR 5
-- Money Transfer + Bill Payment write routes check the Firebase ID token and role with
-  `requireServerRole(event, roles)` (`server/utils/serverAuth.ts`); roles come from
-  `getAccessControlRepository()`
+- **Firestore**: accessed only by the server through the Admin SDK; `firestore.rules` denies browsers
+  everything except reading their own `users/{uid}` (PR 5)
+- Every API route checks the Firebase ID token (`server/utils/serverAuth.ts`): `requireServerAuth` for GETs,
+  `requireServerRole(event, roles)` for MT / BP writes and owner-only admin writes (`ADMIN_ROLES`),
+  `requireServerPermission(event, permission)` for Daily Sales (role permissions). Roles and role permissions
+  come from `getAccessControlRepository()`. Without Firebase Admin it answers 503 outside local dev.
 
 ## 📚 Related Documentation
 

@@ -1,5 +1,6 @@
 import { getMoneyTransferRepository } from '~/server/utils/repositories'
 import { todayISO } from '~/utils/date'
+import { requireServerAuth } from '~/server/utils/serverAuth'
 
 /**
  * GET /api/money-transfer/balances/previous?date=YYYY-MM-DD
@@ -10,6 +11,7 @@ import { todayISO } from '~/utils/date'
  * Response: { success: boolean, data: MoneyTransferBalance | null }
  */
 export default defineEventHandler(async (event) => {
+  await requireServerAuth(event)
   try {
     await getMoneyTransferRepository().init()
 

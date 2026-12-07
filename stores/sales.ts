@@ -9,6 +9,7 @@
 import { defineStore } from 'pinia'
 import { useAuthStore } from './auth'
 import type { DailySalesEntry } from '~/types/repositories'
+import { getApiFetch } from '~/utils/api-fetch'
 
 /**
  * Daily Sales Store
@@ -250,7 +251,7 @@ export const useSalesStore = defineStore('sales', {
 
       try {
         // Fetch all sales via API
-        const response = await $fetch<{ success: boolean; data: DailySalesEntry[]; count: number }>('/api/daily-sales')
+        const response = await getApiFetch()<{ success: boolean; data: DailySalesEntry[]; count: number }>('/api/daily-sales')
         this.dailySales = response?.data || []
 
         // Calculate statistics
@@ -273,7 +274,7 @@ export const useSalesStore = defineStore('sales', {
       this.error = null
 
       try {
-        const response = await $fetch<{ success: boolean; data: DailySalesEntry[]; count: number }>('/api/daily-sales')
+        const response = await getApiFetch()<{ success: boolean; data: DailySalesEntry[]; count: number }>('/api/daily-sales')
         this.dailySales = response?.data || []
         this.calculateStats()
       } catch (err) {
@@ -292,7 +293,7 @@ export const useSalesStore = defineStore('sales', {
       this.error = null
 
       try {
-        const response = await $fetch<{ success: boolean; data: DailySalesEntry }>(`/api/daily-sales/${id}`)
+        const response = await getApiFetch()<{ success: boolean; data: DailySalesEntry }>(`/api/daily-sales/${id}`)
         this.selectedEntry = response?.data || null
       } catch (err) {
         this.error = `Failed to fetch sale: ${err}`
@@ -316,7 +317,7 @@ export const useSalesStore = defineStore('sales', {
 
       try {
         // Add entry via API
-        const response = await $fetch<{ success: boolean; data: DailySalesEntry; message: string }>('/api/daily-sales', {
+        const response = await getApiFetch()<{ success: boolean; data: DailySalesEntry; message: string }>('/api/daily-sales', {
           method: 'POST',
           body: entry,
         })
@@ -373,7 +374,7 @@ export const useSalesStore = defineStore('sales', {
         console.log('[updateDailySale] Updates:', updates)
         
         // Update via API
-        const response = await $fetch<{ success: boolean; data: DailySalesEntry; message: string }>(
+        const response = await getApiFetch()<{ success: boolean; data: DailySalesEntry; message: string }>(
           `/api/daily-sales/${id}`,
           {
             method: 'PUT',
@@ -426,7 +427,7 @@ export const useSalesStore = defineStore('sales', {
       try {
         console.log('[deleteDailySale] Deleting entry:', id)
         // Delete via API
-        const response = await $fetch<{ success: boolean; message: string }>(`/api/daily-sales/${id}`, {
+        const response = await getApiFetch()<{ success: boolean; message: string }>(`/api/daily-sales/${id}`, {
           method: 'DELETE',
         })
 
@@ -464,7 +465,7 @@ export const useSalesStore = defineStore('sales', {
         console.log('[approveSale] Approving entry:', id)
 
         // Call dedicated approval API endpoint
-        const response = await $fetch<{
+        const response = await getApiFetch()<{
           success: boolean
           data: DailySalesEntry
           message: string

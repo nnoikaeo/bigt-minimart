@@ -4,13 +4,14 @@
  * Update money-transfer fee tiers.
  *
  * Request body:
- *   { tiers: MoneyTransferFeeTier[], updatedBy: string }
+ *   { tiers: MoneyTransferFeeTier[], updatedBy?: string } (updatedBy is ignored: who saved comes from the ID token)
  *
  * Response:
  *   { success: boolean, data: MoneyTransferFeeConfig }
  */
 import { z } from 'zod'
 import { getSettingsRepository } from '~/server/utils/repositories'
+import { ADMIN_ROLES, requireServerRole } from '~/server/utils/serverAuth'
 
 const tierSchema = z.object({
   id:        z.number().int().positive(),
@@ -22,13 +23,16 @@ const tierSchema = z.object({
 
 const bodySchema = z.object({
   tiers:     z.array(tierSchema).min(1),
-  updatedBy: z.string().min(1),
+  // ignored — who saved comes from the ID token
+  updatedBy: z.string().optional(),
 })
 
 export default defineEventHandler(async (event) => {
+  const authUser = await requireServerRole(event, ADMIN_ROLES)
   try {
     const raw = await readBody(event)
-    const { tiers, updatedBy } = bodySchema.parse(raw)
+    const { tiers } = bodySchema.parse(raw)
+    const updatedBy = authUser.name || authUser.uid
 
     const config = {
       tiers,

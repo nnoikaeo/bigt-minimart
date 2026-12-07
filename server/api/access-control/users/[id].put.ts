@@ -5,6 +5,7 @@
 
 import { z } from 'zod'
 import { getAccessControlRepository } from '~/server/utils/repositories'
+import { ADMIN_ROLES, requireServerRole } from '~/server/utils/serverAuth'
 
 // Validation schema for updating a user
 const updateUserSchema = z.object({
@@ -23,6 +24,7 @@ const updateUserSchema = z.object({
 })
 
 export default defineEventHandler(async (event) => {
+  await requireServerRole(event, ADMIN_ROLES)
   try {
     const userId = getRouterParam(event, 'id')
     if (!userId) {

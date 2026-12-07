@@ -1,16 +1,20 @@
 import { getSalesRepository } from '~/server/utils/repositories'
 import { getSaleOr404 } from '~/server/utils/sales'
+import { requireServerPermission } from '~/server/utils/serverAuth'
+import { PERMISSIONS } from '~/types/permissions'
 
 /**
  * DELETE /api/daily-sales/[id]
  * 
  * Delete a daily sales entry
  * Uses Repository Pattern for flexible data source switching
+ * Login + permission 'delete-sales' (role permissions, /admin/access-control).
  * 
  * Response: { success: boolean, message: string }
  */
 
 export default defineEventHandler(async (event) => {
+  const authUser = await requireServerPermission(event, PERMISSIONS.DELETE_SALES)
   const id = getRouterParam(event, 'id')
 
   if (!id) {
@@ -21,13 +25,7 @@ export default defineEventHandler(async (event) => {
   }
 
   try {
-    const user = (event.context as any).user
-    console.log('[DELETE /api/daily-sales/[id]] User context:', user)
-    
-    // For development, allow deletion without strict auth
-    // In production, this should be enforced
-    const userId = user?.uid || 'dev-user'
-    console.log('[DELETE /api/daily-sales/[id]] Using user ID:', userId)
+    console.log('[DELETE /api/daily-sales/[id]] User:', authUser.uid)
 
     // Check + delete as one unit
     await getSalesRepository().runInTransaction(async (repo) => {

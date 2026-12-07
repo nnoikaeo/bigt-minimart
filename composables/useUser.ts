@@ -1,5 +1,6 @@
 import { ref } from 'vue'
 import type { User, CreateUserInput, UpdateUserInput } from '~/types/user'
+import { getApiFetch } from '~/utils/api-fetch'
 
 export const useUser = () => {
   const users = ref<User[]>([])
@@ -11,7 +12,7 @@ export const useUser = () => {
     loading.value = true
     error.value = ''
     try {
-      const response = await $fetch('/api/users')
+      const response = await getApiFetch()('/api/users')
       // $fetch automatically unwraps the response, so response is already the full object
       const data = response.data || []
       // Convert date strings back to Date objects
@@ -35,7 +36,7 @@ export const useUser = () => {
     loading.value = true
     error.value = ''
     try {
-      const response = await $fetch('/api/users', {
+      const response = await getApiFetch()('/api/users', {
         method: 'POST',
         body: input,
       })
@@ -61,7 +62,7 @@ export const useUser = () => {
     loading.value = true
     error.value = ''
     try {
-      const response = await $fetch(`/api/users/${uid}`, {
+      const response = await getApiFetch()(`/api/users/${uid}`, {
         method: 'PUT',
         body: input,
       })
@@ -89,7 +90,7 @@ export const useUser = () => {
     loading.value = true
     error.value = ''
     try {
-      await $fetch(`/api/users/${uid}`, {
+      await getApiFetch()(`/api/users/${uid}`, {
         method: 'DELETE',
       })
       users.value = users.value.filter(u => u.uid !== uid)

@@ -27,11 +27,9 @@ npm run dev
 # Build for production
 npm run build
 
-# Preview production build locally (Nitro node-server)
-npm run preview
-
-# Emulate Hosting + Functions (nuxtServer) locally
-firebase emulators:start --only hosting,functions
+# Run the production build locally: the build is a Cloud Function (Nitro preset `firebase`),
+# so `npm run preview` does not work — use the emulators
+firebase emulators:start --only hosting,functions,firestore
 ```
 
 ## Deployment

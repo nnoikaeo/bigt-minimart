@@ -5,6 +5,7 @@
 
 import { z } from 'zod'
 import { getAccessControlRepository } from '~/server/utils/repositories'
+import { ADMIN_ROLES, requireServerRole } from '~/server/utils/serverAuth'
 
 // Validation schema for creating a user
 const createUserSchema = z.object({
@@ -25,6 +26,7 @@ const createUserSchema = z.object({
 })
 
 export default defineEventHandler(async (event) => {
+  await requireServerRole(event, ADMIN_ROLES)
   try {
     // Parse and validate request body
     const body = await readBody(event)

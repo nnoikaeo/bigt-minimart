@@ -1,6 +1,8 @@
 import { z } from 'zod'
 import { getSalesRepository } from '~/server/utils/repositories'
 import type { DailySalesEntry } from '~/types/repositories'
+import { requireServerPermission } from '~/server/utils/serverAuth'
+import { PERMISSIONS } from '~/types/permissions'
 
 /**
  * POST /api/daily-sales
@@ -8,7 +10,9 @@ import type { DailySalesEntry } from '~/types/repositories'
  * Create a new daily sales entry
  * Uses Repository Pattern for flexible data source switching
  * 
- * Request body: DailySalesEntry (without id and timestamps)
+ * Request body: DailySalesEntry (without id and timestamps). submittedBy comes from the ID token
+ * (a body value is ignored); status is always 'pending' (approval is POST /:id/approve).
+ * Login + permission 'create-sales' (role permissions, /admin/access-control).
  * Response: { success: boolean, data: DailySalesEntry }
  */
 
@@ -48,6 +52,7 @@ const createDailySalesSchema = z.object({
 })
 
 export default defineEventHandler(async (event) => {
+  const authUser = await requireServerPermission(event, PERMISSIONS.CREATE_SALES)
   try {
     const body = await readBody(event)
     console.log('[POST /api/daily-sales] Request body:', body)
@@ -55,16 +60,8 @@ export default defineEventHandler(async (event) => {
     const validatedData = createDailySalesSchema.parse(body)
     console.log('[POST /api/daily-sales] Validated data:', validatedData)
 
-    // Get submittedBy from request body (already validated by client)
-    // Client has already verified authentication, so trust the value sent
-    const submittedBy = (body as any).submittedBy
-    if (!submittedBy) {
-      throw createError({
-        statusCode: 400,
-        message: 'submittedBy is required',
-      })
-    }
-    console.log('[POST /api/daily-sales] Using submittedBy from client:', submittedBy)
+    // Who submitted comes from the verified ID token, never the request body
+    const submittedBy = authUser.uid
 
     // Calculate difference and total
     const difference =
@@ -106,7 +103,7 @@ export default defineEventHandler(async (event) => {
         governmentAuditNotes: '',
       },
       total,
-      status: validatedData.status,
+      status: 'pending' as const,
       submittedAt: new Date().toISOString(),
       submittedBy: submittedBy,
       auditedAt: undefined,

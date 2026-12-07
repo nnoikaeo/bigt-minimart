@@ -1,6 +1,6 @@
 # Production Launch Plan — API server + Firestore
 
-**Status**: 🔄 In progress — D1–D6 decided (Owner, Nov 30, 2026). PR 1 merged (#184); PR 2 merged (#186); PR 3 merged (#188); PR 4 merged (#195); next: PR 5.
+**Status**: 🔄 In progress — D1–D6 decided (Owner, Nov 30, 2026). PR 1 merged (#184); PR 2 merged (#186); PR 3 merged (#188); PR 4 merged (#195); PR 5 in review; next: PR 6.
 **Created**: Nov 30, 2026, after release #181
 **Related**: [DEPLOYMENT.md](./DEPLOYMENT.md) · [CI_CD.md](./CI_CD.md) · [FIREBASE.md](../TECHNICAL/FIREBASE.md) · [server/repositories/README.md](../../server/repositories/README.md)
 
@@ -134,7 +134,7 @@ Two more problems become real once the server runs on the internet:
 - `admin/test-endpoint` removed. `admin/seed-firestore` stays until PR 5.
 - Tests: `salesRepository.contract.spec.ts` (14 cases × JSON + Firestore): reads, copies, date range, status, add / update / delete + validation, reads after writes in one unit, rollback, 5 concurrent approvals (one wins), round trip of the real `daily-sales.json`. `userView.spec.ts` for the users mapping. Smoke test of the built server, JSON and emulator seeded with `public/data`: GET daily-sales list / by id / unknown id 404, users by role / by id / 404, sidebar menu; test-endpoint 404.
 
-### PR 5 — Server runtime + security
+### PR 5 — Server runtime + security — 🔄 in review
 - `nuxt.config.ts`:
   - `nitro.preset = 'firebase'`
   - `firebase: { gen: 2, nodeVersion: '20', serverFunctionName: 'nuxtServer', httpsOptions: { region: 'asia-southeast1' } }`
@@ -151,6 +151,37 @@ Two more problems become real once the server runs on the internet:
   - uses the Admin SDK and `--project`
   - imports the configuration files, plus test data when `--with-test-data` is given
   - is idempotent
+
+**As built** (details in `docs/TECHNICAL/FIREBASE.md` and `API_ENDPOINTS.md`):
+- `nuxt.config.ts`: preset `firebase` with the options above. The build exports `nuxtServer` from `.output/server/index.mjs`, and `.output/server/package.json` lists `firebase-functions` 7.4 + `firebase-admin` with `engines.node` 20. New dependencies: `firebase-functions` (the preset imports it) and dev `tsx` (seed script). `nuxt preview` / `node .output/server/index.mjs` no longer start a server: test the build on the Functions emulator.
+- `runtimeConfig.firebaseServiceAccount` removed. It read the key at **build** time, so a key in the build environment could have ended up in the output.
+- Admin SDK credentials (`server/utils/firebase-admin-options.ts`), in order: Google Cloud (`K_SERVICE` / `FUNCTION_TARGET`) → `initializeApp()` with default credentials; `FIREBASE_SERVICE_ACCOUNT`; `firebase-service-account.json`; emulator (no credentials). Nothing found → the import throws.
+- **Fail closed**: `isDevAuthBypassAllowed()` is false when `NODE_ENV=production`, `DATA_BACKEND=firestore` (or unknown), or on Google Cloud. Then a missing Admin SDK gives **503** on every route.
+- **Every route requires login**, GETs included (D6). Checks beyond login:
+  - Access-control writes, `users/*` writes, `sidebar/pages`, both `settings/*-fees` PUTs and `admin/migrate-bill-payment-status`: owner only (`ADMIN_ROLES`). Before this PR they had no check at all; the plan only listed `users/*` and `sidebar`, but the others had the same hole.
+  - Daily Sales: `requireServerPermission`, which reads the role permissions the Owner edits on /admin/access-control (the same data as the UI's `can(...)`): create / edit / delete / approve-sales. Approve = Owner by default.
+  - Who did it comes from the token: Daily Sales `submittedBy` / `approvedBy` (the approve route's hard-coded owner fallback is gone); fee settings `updatedBy` (was the body). POST always creates `pending`, and PUT ignores `status` / `submittedBy`, so an entry can only be approved through the approve route.
+- The guard test (`financeRoutesRequireAuth.spec.ts`) now checks every file under `server/api`: GETs call a login check before `try`, and other write routes are listed with their expected check.
+- Client: the sales store, `useDailySales`, `useUser`, the access-control store, the sidebar store and the daily-record-settings store moved from `$fetch` to `getApiFetch()`.
+- Removed: `admin/seed-firestore`, `init-users` and `pages/setup.vue` (they created test accounts with a known password), and the login page box that listed the staff accounts with their password.
+- `firestore.rules`: deny all, except a signed-in user may read their own `users/{uid}` (the `useAuth.ts` login read stays). Writing your own user document is denied; the old rule allowed it, so anyone could give themselves roles. No `storage.rules` (Storage is unused).
+- Seed: `npm run seed:firestore -- --project <id> [--with-test-data] [--delete-test-data] [--yes]` (`scripts/seed-firestore.ts` + `server/repositories/seed.ts`). `--yes` is needed for a real project. If a key is used, its project must match `--project`. `--delete-test-data` empties the MT / BP / Daily Sales collections (go-live step 5).
+- Tests:
+  - `serverAuth.spec.ts`: permission check
+  - `serverAuthFailClosed.spec.ts`: 503 in production / firestore / Cloud, bypass only in local dev
+  - `firebaseAdminOptions.spec.ts`
+  - `seed.contract.spec.ts`: seed → read back → seed again → delete test data, on the emulator
+  - `firestoreRules.contract.spec.ts`: rules on the emulator through REST with unsigned ID tokens
+- Smoke test of the built function on the Functions + Firestore + Auth emulators (`DATA_BACKEND=firestore`, seeded by the script, Auth accounts with the real uids), 24 checks:
+  - `GET /login` 200; GETs / POST without a token 401; signed-in GETs return the seeded Firestore data
+  - 403 for: fee PUT as auditor, sidebar PUT as cashier, access-control user POST as auditor, MT POST by a user not in the list, sales POST as cashier, sales approve as auditor
+  - owner fee PUT stores the token name, not the body's `updatedBy`
+  - sales POST as auditor stores the token uid as `submittedBy` and `pending` (the body sent `approved`)
+  - approve as owner stores the token uid as `approvedBy`
+- For PR 6:
+  - `firebase.json` has no `auth` / `functions` emulator ports. The smoke test used a temporary config; add them for `npm run emulators`.
+  - The Functions emulator warns "Couldn't find firebase-functions package" in `.output/server`, but loads and runs the function. A deploy runs `npm install` from `.output/server/package.json`.
+  - `DATA_BACKEND=firestore` must reach the function. The smoke test used `.output/server/.env`.
 
 ### PR 6 — CI deploys Functions + Hosting (production only)
 - `main`: replace `action-hosting-deploy` with `npx firebase-tools deploy --only functions,hosting,firestore:rules --project bigt-minimart`.
@@ -171,6 +202,7 @@ Two more problems become real once the server runs on the internet:
 ### Go-live (no code)
 1. Before the release: full manual test on the **emulator** (MT + BP full cycle by role, send-back, 403 / 409, restart the emulator with `--import` / `--export-on-exit` to prove the data persisted).
 2. Owner upgrades `bigt-minimart` to Blaze, sets a budget alert, and turns on Firestore point-in-time recovery (7-day restore).
+   ⚠️ Owner also changes the password of **every** staff account in Firebase Authentication. Until PR 5 the login page listed the real accounts with `password123`, and the repository is public, so the old passwords are in git history for good.
 3. Release `develop` → `main`. CI deploys Functions + Hosting.
 4. **Pre-launch test on production** (nobody uses it yet): seed configuration + test data, run the same full manual test with the real accounts, check from two browsers that the data persisted.
 5. Delete the test data. Seed configuration only (D5).

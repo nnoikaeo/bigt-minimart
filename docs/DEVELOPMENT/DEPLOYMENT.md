@@ -15,7 +15,7 @@
 ## Build Configuration
 
 - **Framework**: Nuxt 4 + Vue 3
-- **Nitro preset**: `node-server` (server output in `.output/server`, static assets in `.output/public`)
+- **Nitro preset**: `firebase` (gen 2) — `.output/server` is the Cloud Function `nuxtServer` (`asia-southeast1`, Node 20), static assets in `.output/public`. CI still deploys Hosting only until launch plan PR 6
 - **Prerender**: `/` only (`crawlLinks: false`)
 - **firebase.json**: Hosting serves `.output/public`; all routes rewrite to Cloud Function `nuxtServer`
   (source `.output/server`, runtime `nodejs20`)

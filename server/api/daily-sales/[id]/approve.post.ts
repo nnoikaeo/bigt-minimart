@@ -7,15 +7,19 @@
  * Request body: none (approval action)
  * Response: { success: boolean, data: DailySalesEntry, message: string }
  *
- * Role requirement: owner
+ * Login + permission 'approve-sales' (Owner by default; role permissions, /admin/access-control).
+ * approvedBy = the uid from the ID token.
  * Status requirement: entry must be 'pending'
  */
 
 import { getSalesRepository } from '~/server/utils/repositories'
 import { getSaleOr404 } from '~/server/utils/sales'
 import type { DailySalesEntry } from '~/types/repositories'
+import { requireServerPermission } from '~/server/utils/serverAuth'
+import { PERMISSIONS } from '~/types/permissions'
 
 export default defineEventHandler(async (event) => {
+  const authUser = await requireServerPermission(event, PERMISSIONS.APPROVE_SALES)
   const id = getRouterParam(event, 'id')
 
   console.log('[POST /api/daily-sales/[id]/approve] REQUEST START')
@@ -29,29 +33,8 @@ export default defineEventHandler(async (event) => {
   }
 
   try {
-    // Get user from context (set by auth middleware)
-    const user = (event.context as any).user
-    console.log('[POST /api/daily-sales/[id]/approve] User object:', user)
-    console.log('[POST /api/daily-sales/[id]/approve] User uid:', user?.uid)
-    console.log('[POST /api/daily-sales/[id]/approve] User role:', user?.primaryRole || user?.role)
-
-    // For development, use fallback if no auth context
-    // In production, this would require real authentication
-    // Using Ve1ykzh3vFNKiPsUhw5HgK13H6r2 (owner) as fallback
-    const userId = user?.uid || 'Ve1ykzh3vFNKiPsUhw5HgK13H6r2'
-    const userRole = user?.primaryRole || user?.role || 'owner'
-
-    console.log('[POST /api/daily-sales/[id]/approve] Using user ID:', userId)
-    console.log('[POST /api/daily-sales/[id]/approve] Using role:', userRole)
-
-    // Check if user has owner role (enforced in production)
-    if (userRole !== 'owner') {
-      console.log('[POST /api/daily-sales/[id]/approve] User does not have owner role:', userRole)
-      throw createError({
-        statusCode: 403,
-        message: 'Only owners can approve sales entries',
-      })
-    }
+    const userId = authUser.uid
+    console.log('[POST /api/daily-sales/[id]/approve] User:', userId)
 
     // Status check + update as one unit (two approvals at once cannot both pass)
     const approvedEntry = await getSalesRepository().runInTransaction(async (repo) => {

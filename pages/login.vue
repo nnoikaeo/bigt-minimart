@@ -66,29 +66,6 @@
           </button>
         </form>
 
-        <!-- Demo Credentials (Development) -->
-        <div class="mt-6 pt-6 border-t border-gray-200">
-          <p class="text-xs text-gray-500 mb-2">
-            ✓ บัญชีสำหรับทดสอบ (ต้องสร้างจาก Setup ก่อน):
-          </p>
-          <div class="bg-gray-50 p-3 rounded text-xs space-y-1 text-gray-600">
-            <p><strong>เจ้าของ:</strong> nop@bigt.co.th / password123</p>
-            <p><strong>ผู้จัดการ:</strong> lek@bigt.co.th / password123</p>
-            <p><strong>ผู้ช่วยผู้จัดการ:</strong> pung@bigt.co.th / password123</p>
-            <p><strong>ผู้ตรวจสอบ:</strong> tip@bigt.co.th / password123</p>
-            <p><strong>แคชเชียร์:</strong> kook@bigt.co.th / password123</p>
-            <p class="text-gray-400 mt-3 text-yellow-700">
-              ⚠️ หากยังไม่มีบัญชีเหล่านี้ ให้กด 👇 เพื่อสร้าง
-            </p>
-          </div>
-          
-          <NuxtLink 
-            to="/setup"
-            class="block mt-3 text-center bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold py-2 rounded transition"
-          >
-            ⚙️ Setup Test Users
-          </NuxtLink>
-        </div>
       </div>
 
       <!-- Footer -->

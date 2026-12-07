@@ -4,8 +4,10 @@
  */
 import { getSalesRepository } from '~/server/utils/repositories'
 import { getSaleOr404 } from '~/server/utils/sales'
+import { requireServerAuth } from '~/server/utils/serverAuth'
 
 export default defineEventHandler(async (event) => {
+  await requireServerAuth(event)
   const id = getRouterParam(event, 'id')
 
   if (!id) {

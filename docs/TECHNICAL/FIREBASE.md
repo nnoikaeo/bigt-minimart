@@ -52,12 +52,24 @@ FIREBASE_APP_ID=<app-id>
 
 ### Server-side (Firebase Admin SDK)
 
-`server/utils/firebase-admin.ts` loads credentials from **`firebase-service-account.json`** at the
-project root (git-ignored). `nuxt.config.ts` also exposes `FIREBASE_SERVICE_ACCOUNT` as
-`runtimeConfig.firebaseServiceAccount`.
+`server/utils/firebase-admin.ts` picks credentials with `resolveAdminAppConfig`
+(`server/utils/firebase-admin-options.ts`), in this order:
 
-If no service account is available, `server/utils/serverAuth.ts` logs a warning and
-**server-side token verification is disabled** (dev mode only — never deploy like this).
+| # | When | Credentials |
+|---|------|-------------|
+| 1 | On Google Cloud (`K_SERVICE` or `FUNCTION_TARGET` set — the deployed `nuxtServer` function) | `initializeApp()` with the function's default credentials. No key is deployed. |
+| 2 | `FIREBASE_SERVICE_ACCOUNT` holds the key JSON | that key (local dev / scripts) |
+| 3 | `firebase-service-account.json` in the project root (git-ignored) | that key (local dev) |
+| 4 | `FIRESTORE_EMULATOR_HOST` or `FIREBASE_AUTH_EMULATOR_HOST` set | no credentials, project from `GCLOUD_PROJECT` |
+
+The key is read at runtime, never put into the build (`runtimeConfig.firebaseServiceAccount` was removed in launch plan PR 5).
+
+**Auth fails closed.** If Firebase Admin cannot load, `server/utils/serverAuth.ts` uses the dev bypass
+(no token check, no role check, placeholder user) **only** for local development: never when `NODE_ENV=production`,
+`DATA_BACKEND=firestore`, or on Google Cloud (`isDevAuthBypassAllowed`). There every route answers **503**.
+
+Every API route requires login (`requireServerAuth`); see [API_ENDPOINTS.md](./API_ENDPOINTS.md) for the role
+(`requireServerRole`) and permission (`requireServerPermission`, Daily Sales — reads the role permissions) checks.
 
 Firebase Auth accounts have no display name. `requireServerAuth` takes the name stored on records
 from the users list by `uid` (`getAccessControlRepository().getUserById`: `public/data/users.json`,
@@ -70,7 +82,7 @@ Read by `server/utils/repositories.ts` on each call (see `server/repositories/RE
 | Value | Data |
 |-------|------|
 | unset / `json` | `public/data/*.json` — local development (default) |
-| `firestore` | Firestore through `firebase-admin`: Access Control (`users`, `roles`, `permissions`, `rolePermissions`, `sidebarMenu`) `settings/*` fee configs, Money Transfer (`mtTransactions`, `mtSummaries`, `mtBalances`, `mtFavorites`) and Bill Payment (`bpTransactions`, `bpSummaries`, `bpBalances`, `bpFavorites`). Daily Sales stays on JSON until PR 4 of [PRODUCTION_LAUNCH_PLAN.md](../DEVELOPMENT/PRODUCTION_LAUNCH_PLAN.md) |
+| `firestore` | Firestore through `firebase-admin`: Access Control (`users`, `roles`, `permissions`, `rolePermissions`, `sidebarMenu`) `settings/*` fee configs, Money Transfer (`mtTransactions`, `mtSummaries`, `mtBalances`, `mtFavorites`), Bill Payment (`bpTransactions`, `bpSummaries`, `bpBalances`, `bpFavorites`) and Daily Sales (`dailySales`) |
 
 Any other value throws. Production will set `firestore` on the deployed function (PR 6).
 
@@ -156,29 +168,44 @@ firebase hosting:clone <source> <target>
 
 ## Firestore Security Rules
 
-Current `firestore.rules` (deployed with `firebase deploy --only firestore:rules`):
+Only the server reads and writes Firestore (Admin SDK — rules do not apply to it), so `firestore.rules`
+(launch plan PR 5) denies browsers everything, with one exception: a signed-in user may **read** their own
+`users/{uid}`, because `composables/useAuth.ts` reads roles, `isActive` and the display name there at login.
+Nobody can write their own user document (no self-granted roles).
 
 ```
-rules_version = '2';
-service cloud.firestore {
-  match /databases/{database}/documents {
-    match /users/{userId} {
-      allow read: if request.auth.uid == userId;
-      allow write: if request.auth.uid == userId && request.auth.uid != null;
-    }
-    match /roles/{document=**} {
-      allow read: if request.auth.uid != null;
-      allow write: if false;
-    }
-    match /{document=**} {
-      allow read, write: if request.auth.uid != null && request.auth.uid == resource.data.userId;
-    }
-  }
+match /users/{userId} {
+  allow read: if request.auth != null && request.auth.uid == userId;
+  allow write: if false;
+}
+match /{document=**} {
+  allow read, write: if false;
 }
 ```
 
-> Role-based rules (owner / manager / auditor per collection) must be written before migrating
-> Money Transfer / Bill Payment data to Firestore.
+Tested on the emulator: `tests/unit/server/firestoreRules.contract.spec.ts` (`npm run test:emulator`).
+Deployed with `firebase deploy --only firestore:rules` (CI from PR 6). No Storage is used, so there is no `storage.rules`.
+
+## Seeding Firestore (`npm run seed:firestore`)
+
+`scripts/seed-firestore.ts` (runs with `tsx`; logic in `server/repositories/seed.ts`) writes `public/data` into Firestore
+with the Admin SDK. Idempotent (documents written by id).
+
+```bash
+# configuration only: users + roles, permissions, role permissions, sidebar menu, fee configs
+npm run seed:firestore -- --project bigt-minimart --yes
+# + MT / BP / Daily Sales test data (pre-launch test on production)
+npm run seed:firestore -- --project bigt-minimart --yes --with-test-data
+# go-live: empty the MT / BP / Daily Sales collections first, then seed configuration only
+npm run seed:firestore -- --project bigt-minimart --yes --delete-test-data
+```
+
+- `--yes` is required for a real project; not needed on the emulator (`FIRESTORE_EMULATOR_HOST`).
+- Credentials: the emulator, `FIREBASE_SERVICE_ACCOUNT` / `firebase-service-account.json` (its project must match
+  `--project`), or Application Default Credentials (`gcloud auth application-default login`).
+- ⚠️ Seeding configuration overwrites users / roles / permissions / sidebar / fee settings with `public/data` —
+  do not run it on a project that is already in use.
+- It does not create Firebase Auth accounts: the uids in `users.json` must already exist in Authentication.
 
 ---
 

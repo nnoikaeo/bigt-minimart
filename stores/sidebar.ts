@@ -8,6 +8,7 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { filterMenuByRole } from '~/utils/sidebar-menu'
 import type { SidebarGroup } from '~/utils/sidebar-menu'
+import { getApiFetch } from '~/utils/api-fetch'
 
 export const useSidebarStore = defineStore('sidebar', () => {
   // =========================================================================
@@ -48,7 +49,7 @@ export const useSidebarStore = defineStore('sidebar', () => {
     try {
       console.log('[Sidebar Store] Loading sidebar menu from API...')
 
-      const response = await $fetch<{
+      const response = await getApiFetch()<{
         success: boolean
         data: SidebarGroup[]
         message?: string
@@ -86,7 +87,7 @@ export const useSidebarStore = defineStore('sidebar', () => {
     try {
       console.log(`[Sidebar Store] Updating page ${pageKey} access...`)
 
-      const response = await $fetch<{
+      const response = await getApiFetch()<{
         success: boolean
         message?: string
         error?: string

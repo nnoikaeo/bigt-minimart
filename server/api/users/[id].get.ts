@@ -4,8 +4,10 @@
  */
 import { getAccessControlRepository } from '~/server/utils/repositories'
 import { toUserView } from '~/server/utils/user-view'
+import { requireServerAuth } from '~/server/utils/serverAuth'
 
 export default defineEventHandler(async (event) => {
+  await requireServerAuth(event)
   const id = getRouterParam(event, 'id')
   if (!id) {
     throw createError({

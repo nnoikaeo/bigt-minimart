@@ -33,8 +33,8 @@ cp .env.example .env    # ใส่ค่า Firebase client config
 | Command | Description |
 |---------|-------------|
 | `npm run dev` | Dev server ที่ `http://localhost:3000` |
-| `npm run build` | Production build (`node-server` preset → `.output/`) |
-| `npm run preview` | Preview production build |
+| `npm run build` | Production build (preset `firebase` → Cloud Function `nuxtServer` in `.output/server`) — ลองบนเครื่องด้วย Firebase Emulator (`npm run preview` ใช้ไม่ได้แล้ว) |
+| `npm run seed:firestore` | ใส่ข้อมูล `public/data` ลง Firestore (ดู `docs/TECHNICAL/FIREBASE.md`) |
 | `npm run lint` | `nuxt typecheck` |
 | `npm run type-check` | `vue-tsc --noEmit` |
 | `npm test` | Vitest — unit + integration tests |

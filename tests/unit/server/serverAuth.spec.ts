@@ -2,22 +2,24 @@
 // @ts-nocheck
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-const { verifyIdToken, getUserById } = vi.hoisted(() => ({
+const { verifyIdToken, getUserById, getRolePermissions } = vi.hoisted(() => ({
   verifyIdToken: vi.fn(),
   getUserById: vi.fn(),
+  getRolePermissions: vi.fn(),
 }))
 
 vi.mock('~/server/utils/firebase-admin', () => ({
   adminAuth: { verifyIdToken },
 }))
 vi.mock('~/server/utils/repositories', () => ({
-  getAccessControlRepository: () => ({ getUserById }),
+  getAccessControlRepository: () => ({ getUserById, getRolePermissions }),
+  getDataBackend: () => 'json',
 }))
 
 vi.stubGlobal('getRequestHeader', (event, name) => event.headers[name])
 vi.stubGlobal('createError', ({ statusCode, message }) => Object.assign(new Error(message), { statusCode }))
 
-const { requireServerAuth, requireServerRole } = await import('~/server/utils/serverAuth')
+const { requireServerAuth, requireServerRole, requireServerPermission } = await import('~/server/utils/serverAuth')
 
 const authedEvent = () => ({ headers: { authorization: 'Bearer token' }, context: {} })
 
@@ -95,5 +97,57 @@ describe('requireServerRole', () => {
 
   it('still rejects a missing token with 401', async () => {
     await expect(requireServerRole({ headers: {}, context: {} }, MANAGER_SIDE)).rejects.toMatchObject({ statusCode: 401 })
+  })
+})
+
+describe('requireServerPermission (role permissions from Access Control)', () => {
+  const PERMS = {
+    owner: { 'approve-sales': true, 'create-sales': true },
+    auditor: { 'approve-sales': false, 'create-sales': true },
+    cashier: {},
+  }
+
+  beforeEach(() => {
+    verifyIdToken.mockReset()
+    getUserById.mockReset()
+    getRolePermissions.mockReset()
+    verifyIdToken.mockResolvedValue({ uid: 'u1', email: 'x@bigt.co.th' })
+    getRolePermissions.mockImplementation(async roleId => ({ roleId, permissions: PERMS[roleId] ?? {} }))
+  })
+
+  it('allows a user when one of their roles grants the permission', async () => {
+    getUserById.mockResolvedValue({ uid: 'u1', roles: ['cashier', 'auditor'], isActive: true })
+    const user = await requireServerPermission(authedEvent(), 'create-sales')
+    expect(user.uid).toBe('u1')
+  })
+
+  it('rejects with 403 when no role grants it (permission set to false)', async () => {
+    getUserById.mockResolvedValue({ uid: 'u1', roles: ['auditor'], isActive: true })
+    await expect(requireServerPermission(authedEvent(), 'approve-sales')).rejects.toMatchObject({ statusCode: 403 })
+  })
+
+  it('rejects a deactivated user with 403 even when the role grants it', async () => {
+    getUserById.mockResolvedValue({ uid: 'u1', roles: ['owner'], isActive: false })
+    await expect(requireServerPermission(authedEvent(), 'approve-sales')).rejects.toMatchObject({ statusCode: 403 })
+  })
+
+  it('rejects a user who is not in the users list with 403', async () => {
+    getUserById.mockResolvedValue(null)
+    await expect(requireServerPermission(authedEvent(), 'create-sales')).rejects.toMatchObject({ statusCode: 403 })
+  })
+
+  it('returns 503 when the role permissions cannot be read', async () => {
+    getUserById.mockResolvedValue({ uid: 'u1', roles: ['owner'], isActive: true })
+    getRolePermissions.mockRejectedValue(new Error('read failed'))
+    await expect(requireServerPermission(authedEvent(), 'create-sales')).rejects.toMatchObject({ statusCode: 503 })
+  })
+
+  it('returns 503 when the users list cannot be read', async () => {
+    getUserById.mockRejectedValue(new Error('read failed'))
+    await expect(requireServerPermission(authedEvent(), 'create-sales')).rejects.toMatchObject({ statusCode: 503 })
+  })
+
+  it('still rejects a missing token with 401', async () => {
+    await expect(requireServerPermission({ headers: {}, context: {} }, 'create-sales')).rejects.toMatchObject({ statusCode: 401 })
   })
 })
