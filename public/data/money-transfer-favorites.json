@@ -12,17 +12,6 @@
   },
   {
     "tab": 1,
-    "order": 2,
-    "name": "ภูมิทัศน์ (บอย)",
-    "channel": "bank",
-    "identifier": "6782410739",
-    "identifierType": "phone",
-    "bankName": "ธนาคารไทยพาณิชย์ (SCB)",
-    "id": "fav-1772221299011-9ckpp9mrp",
-    "createdAt": "2026-02-27T19:41:39.011Z"
-  },
-  {
-    "tab": 1,
     "order": 3,
     "name": "น้ำอ้อย",
     "channel": "bank",
@@ -63,5 +52,16 @@
     "identifierType": "id_card",
     "id": "fav-1772222110505-1y1aoullu",
     "createdAt": "2026-02-27T19:55:10.505Z"
+  },
+  {
+    "tab": 1,
+    "order": 6,
+    "name": "ทดสอบ MT",
+    "channel": "bank",
+    "identifier": "123456789012",
+    "identifierType": "phone",
+    "bankName": "ธนาคารเพื่อการเกษตรและสหกรณ์ (BAAC)",
+    "id": "fav-1796664440482-z9fbhbwns",
+    "createdAt": "2026-12-07T17:27:20.482Z"
   }
 ]
