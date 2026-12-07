@@ -2,9 +2,9 @@
 
 **Last Updated**: Dec 8, 2026
 **Updated By**: Claude Code
-**Current Branch**: develop (latest merge: PR #195; main: code at release #181, Nov 30, 2026)
+**Current Branch**: develop (latest merge: PR #197; main: code at release #181, Nov 30, 2026)
 **Current Phase**: Testing — Service Harmonization (Manual Test → Bug Fix → E2E)
-**Next Up**: production has no API server — plan in `docs/DEVELOPMENT/PRODUCTION_LAUNCH_PLAN.md` (D1–D6 decided; PR 1 merged #184, PR 2 merged #186, PR 3 merged #188, PR 4 merged #195 — next PR 5: server runtime + security); BUG-059 (owner Manager-side work on the page — needs Owner decision) + BUG-060 (BP decimal bill amount — decided); SHARED-1~2 manual test; then history summary columns (MT + BP, see "Planned" below); then PR 2 — borrow/repay sales cash (spec: `docs/REQUIREMENTS/DRAFT_QUEUE_AND_CASH_LOAN.md`)
+**Next Up**: production has no API server — plan in `docs/DEVELOPMENT/PRODUCTION_LAUNCH_PLAN.md` (D1–D6 decided; PR 1 merged #184, PR 2 merged #186, PR 3 merged #188, PR 4 merged #195, PR 5 merged #197 — next: PR 5 manual test on JSON (TESTING_PLAN row A–E), then PR 6: CI deploys Functions + Hosting; ⚠️ before go-live the Owner changes every staff password — they were public on the login page); BUG-059 (owner Manager-side work on the page — needs Owner decision) + BUG-060 (BP decimal bill amount — decided); SHARED-1~2 manual test; then history summary columns (MT + BP, see "Planned" below); then PR 2 — borrow/repay sales cash (spec: `docs/REQUIREMENTS/DRAFT_QUEUE_AND_CASH_LOAN.md`)
 
 ---
 
@@ -297,6 +297,17 @@ Timeline Status: Money Transfer feature fully shipped ✓
    ├─ /api/users/* backed by Access Control (mock user-service.ts removed); admin/test-endpoint removed
    ├─ Every getter in server/utils/repositories.ts now has a Firestore implementation
    └─ Contract tests: npm run test:emulator 176 passed (+ Sales 28); built-server smoke test on JSON + emulator
+
+🔐 Server runtime + security + seed script — launch plan PR 5 (PR #197, merged Dec 8 — manual test on JSON pending)
+   ├─ Nitro preset firebase → Cloud Function nuxtServer (gen 2, asia-southeast1, Node 20); new deps firebase-functions, tsx (dev)
+   ├─ Admin SDK: default credentials on Google Cloud, key only locally (firebase-admin-options.ts); runtimeConfig key removed
+   ├─ Auth fails closed: 503 without Firebase Admin in production / DATA_BACKEND=firestore / Google Cloud
+   ├─ Every API route requires login (GETs too); owner-only admin writes (ADMIN_ROLES); Daily Sales checks role permissions
+   ├─ submittedBy / approvedBy / updatedBy from the token; sales POST always pending
+   ├─ Client API calls all use getApiFetch(); removed init-users, admin/seed-firestore, /setup and the login page's account list
+   ├─ firestore.rules: deny all except reading your own users/{uid}
+   ├─ npm run seed:firestore (--with-test-data, --delete-test-data, --yes)
+   └─ Tests: npm test 734 passed; test:emulator 185 passed (+ seed, rules); built function on Functions + Firestore + Auth emulators 24/24
    └─ Test data 04–05/04/2569 committed separately (PR #189)
 ```
 
@@ -334,9 +345,9 @@ Frontend ✅
   └─ Composables (13): useLogger, usePermissions, useCommission, useMoneyTransferHelpers, useBillPaymentHelpers, ...
 
 Backend ✅
-  ├─ Nuxt Server API (Nitro, node-server preset)
-  ├─ Firebase Admin SDK (token verification via requireServerAuth)
-  ├─ Repository Pattern — all active repositories are JSON (public/data/); Firestore repos prepared, not wired
+  ├─ Nuxt Server API (Nitro, preset firebase → Cloud Function nuxtServer; not deployed until launch plan PR 6)
+  ├─ Firebase Admin SDK (token verification on every route; fails closed outside local dev)
+  ├─ Repository Pattern — DATA_BACKEND json (default) or firestore; every domain has both
   └─ Zod validation (access-control routes)
 
 Auth & RBAC ✅
@@ -404,19 +415,19 @@ Components (50 total):
 
 | Metric | Value | Status |
 |--------|-------|--------|
-| Pages | 26 (16 functional, 10 placeholders) | ✅ |
+| Pages | 25 (15 functional, 10 placeholders) | ✅ |
 | Components | 50 | ✅ |
-| API routes | 71 | ✅ |
-| PRs merged (latest) | #195 | ✅ |
+| API routes | 69 | ✅ |
+| PRs merged (latest) | #197 | ✅ |
 | TypeScript errors (`nuxt typecheck`) | 0 | ✅ |
-| Unit/Integration tests (`vitest run`) | 671 passed + 88 skipped (42 files; skipped = Firestore contract halves, run with `npm run test:emulator`: 176 passed) | ✅ |
+| Unit/Integration tests (`vitest run`) | 734 passed + 97 skipped (46 files; skipped = Firestore contract / seed / rules suites, run with `npm run test:emulator`: 185 passed) | ✅ |
 | Production build (`nuxt build`) | Success | ✅ |
 | Money Transfer workflow | 9/9 statuses (unified) | ✅ |
 | Bill Payment workflow | Phase 1-6 Complete (27 Tasks) | ✅ |
-| Service Harmonization Testing | 8/17 tasks done (MT-1~4, BP-1~4); open bugs BUG-059 (Medium, owner Manager-side UI), BUG-060 (Medium, BP decimal amount), BUG-061 ✅ closed Dec 8 (PR #190); PR 3 regression test on JSON ✅ Dec 7; BUG-037 + BUG-052 + BUG-058 ✅ closed Nov 30 | 🔄 |
+| Service Harmonization Testing | 8/17 tasks done (MT-1~4, BP-1~4); open bugs BUG-059 (Medium, owner Manager-side UI), BUG-060 (Medium, BP decimal amount), BUG-061 ✅ closed Dec 8 (PR #190); PR 3 regression test on JSON ✅ Dec 7; PR 5 manual test on JSON ☐ pending; BUG-037 + BUG-052 + BUG-058 ✅ closed Nov 30 | 🔄 |
 | Design System components | 15 ui + 4 layout + 8 shared | ✅ |
 | Mobile responsive | Yes | ✅ |
-| CI (PR Check / Staging / Production) | PR Check + Staging passing (Dec 8, 2026, PRs #188–#195); Production deploy passed Nov 30, 2026 (release #181, Hosting only — API not deployed, see Tech debt) | ⚠️ |
+| CI (PR Check / Staging / Production) | PR Check + Staging passing (Dec 8, 2026, PRs #188–#197); Production deploy passed Nov 30, 2026 (release #181, Hosting only — API not deployed, see Tech debt) | ⚠️ |
 
 ---
 
@@ -469,10 +480,10 @@ Components (50 total):
 ⚠️ Tech debt (found Oct 16, 2026)
    ├─ Deploy workflows run `firebase-tools@latest`, so a new version can need new IAM roles: Staging failed with 403 on `serviceusage.services.get` from Oct 31, 2026 until the service account got "Service Usage Consumer" (Nov 2). Check Staging after each merge — PR Check does not cover deploys.
    ├─ GitHub warns that Node.js 20 in the workflows is deprecated
-   ├─ GET routes of MT + BP do not require login yet (write routes check login + role + day status since PR #179)
-   ├─ Daily Sales, /api/users and sidebar/pages routes have no login / role check; sales approve falls back to the owner uid, submittedBy comes from the body (launch plan PR 5)
+   ├─ ✅ Every API route requires login + role / permission checks (PR #197, launch plan PR 5)
+   ├─ 🔴 Staff passwords were public: the login page listed every account with `password123` until PR #197, and the repo is public → Owner changes every password before go-live (go-live step 2)
    ├─ PR Check workflow doesn't run `npm test`
-   ├─ Firestore migration: Access Control + Settings (PR #184) + Money Transfer (PR #186) + Bill Payment (PR #188) + Daily Sales (PR #195) done — every domain; not used until DATA_BACKEND=firestore (PR 6)
+   ├─ Firestore migration: Access Control + Settings (PR #184) + Money Transfer (PR #186) + Bill Payment (PR #188) + Daily Sales (PR #195) done — every domain; runtime + security + seed script (PR #197); not used until DATA_BACKEND=firestore (PR 6)
    ├─ 🔴 Production has no API server (checked Nov 30, 2026 after release #181): CI deploys Hosting only
    │   (FirebaseExtended/action-hosting-deploy), and the `nuxtServer` function that firebase.json rewrites
    │   every path to does not exist — only the prerendered `/` loads; `/login`, finance pages and every `/api/*`
