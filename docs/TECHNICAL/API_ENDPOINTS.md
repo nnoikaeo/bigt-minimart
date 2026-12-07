@@ -64,7 +64,7 @@ Every MT write route that reads then writes (favorites POST included) runs its b
 ### Favorites
 ```
 GET    /api/money-transfer/favorites
-POST   /api/money-transfer/favorites                🔒
+POST   /api/money-transfer/favorites                🔒  Add (order = highest in the tab + 1, BUG-061)
 PUT    /api/money-transfer/favorites/:id            🔒
 DELETE /api/money-transfer/favorites/:id            🔒
 ```
@@ -116,7 +116,7 @@ POST   /api/bill-payment/summaries/:date/approve          🔒
 ### Favorites
 ```
 GET    /api/bill-payment/favorites
-POST   /api/bill-payment/favorites                  🔒
+POST   /api/bill-payment/favorites                  🔒  Add (order = highest in the tab + 1, BUG-061)
 PUT    /api/bill-payment/favorites/:id              🔒
 DELETE /api/bill-payment/favorites/:id              🔒
 ```
