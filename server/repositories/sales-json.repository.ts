@@ -1,67 +1,46 @@
 /**
- * JSON Repository Implementation
- * ✅ Used during development
- * 📝 Uses local JSON file for data storage
- * 🔄 Can be swapped with FirestoreRepository later without changing stores/components
+ * JSON implementation of ISalesRepository (DATA_BACKEND=json, the default).
+ * File: public/data/daily-sales.json. Rules shared with Firestore: sales-flows.ts.
  */
 
 import { promises as fs } from 'fs'
-import { join } from 'path'
+import { dirname, join } from 'path'
 import type { ISalesRepository, DailySalesEntry } from '~/types/repositories'
+import { inDateRange, newSale, saleNotFound, updatedSale, type NewDailySalesInput } from './sales-flows'
 
-/**
- * JSON Repository for Daily Sales
- * - Loads/saves data from/to JSON file
- * - Perfect for development and testing
- * - Can be replaced with Firestore version later
- */
+const copy = <T>(value: T): T => structuredClone(value)
+
 export class SalesJsonRepository implements ISalesRepository {
   private data: DailySalesEntry[] = []
   private dataFile: string
 
-  constructor() {
-    // Store data in public directory for easy access during development
-    this.dataFile = join(process.cwd(), 'public', 'data', 'daily-sales.json')
+  /** Number of save() calls — runInTransaction uses it to know whether a failed unit wrote the file */
+  private saveCount = 0
+  /** runInTransaction queue: one unit of work at a time */
+  private lock: Promise<unknown> = Promise.resolve()
+
+  /** @param dataDir folder with daily-sales.json (default `public/data`; tests pass a temp folder) */
+  constructor(dataDir: string = join(process.cwd(), 'public', 'data')) {
+    this.dataFile = join(dataDir, 'daily-sales.json')
   }
 
-  /**
-   * Initialize: Load data from JSON file
-   * Called once on server startup
-   */
+  /** Load the file (missing file = no entries) */
   async init(): Promise<void> {
     try {
       const content = await fs.readFile(this.dataFile, 'utf-8')
       this.data = JSON.parse(content) as DailySalesEntry[]
       console.log(`✅ Loaded ${this.data.length} sales records from JSON`)
-    } catch (error) {
+    } catch {
       console.log('📝 No data file found, starting with empty data')
       this.data = []
-      // Create directory if not exists
-      await this.ensureDataDir()
     }
   }
 
-  /**
-   * Ensure data directory exists
-   */
-  private async ensureDataDir(): Promise<void> {
-    try {
-      const dir = join(process.cwd(), 'public', 'data')
-      await fs.mkdir(dir, { recursive: true })
-    } catch (error) {
-      console.error('Failed to create data directory:', error)
-    }
-  }
-
-  /**
-   * Save data to JSON file
-   * Called after every write operation
-   */
   private async save(): Promise<void> {
+    this.saveCount++
     try {
-      await this.ensureDataDir()
-      const json = JSON.stringify(this.data, null, 2)
-      await fs.writeFile(this.dataFile, json, 'utf-8')
+      await fs.mkdir(dirname(this.dataFile), { recursive: true })
+      await fs.writeFile(this.dataFile, JSON.stringify(this.data, null, 2), 'utf-8')
       console.log(`✅ Saved ${this.data.length} sales records to JSON`)
     } catch (error) {
       console.error('❌ Failed to save to JSON:', error)
@@ -70,205 +49,86 @@ export class SalesJsonRepository implements ISalesRepository {
   }
 
   /**
-   * READ: Fetch sales with date range filter
-   * @param startDate ISO format: YYYY-MM-DD
-   * @param endDate ISO format: YYYY-MM-DD
+   * Run `fn` as one unit of work: units run one at a time (no interleaving between requests),
+   * and when `fn` throws after writing, the data is put back as it was before `fn` and saved.
+   * Do not call runInTransaction again inside `fn` (it would wait for itself).
    */
-  async fetch(startDate: string, endDate: string): Promise<DailySalesEntry[]> {
-    const start = new Date(startDate + 'T00:00:00')
-    const end = new Date(endDate + 'T23:59:59')
-
-    return this.data.filter(sale => {
-      const saleDate = new Date(sale.date + 'T00:00:00')
-      return saleDate >= start && saleDate <= end
-    })
+  async runInTransaction<T>(fn: (repo: ISalesRepository) => Promise<T>): Promise<T> {
+    const unit = async (): Promise<T> => {
+      await this.init()
+      const before = copy(this.data)
+      const savesBefore = this.saveCount
+      try {
+        return await fn(this)
+      } catch (error) {
+        this.data = before
+        if (this.saveCount !== savesBefore) {
+          try {
+            await this.save()
+          } catch (saveError) {
+            console.error('❌ [sales] Could not roll back JSON file:', saveError)
+          }
+        }
+        throw error
+      }
+    }
+    const result = this.lock.then(unit, unit)
+    this.lock = result.catch(() => undefined)
+    return result
   }
 
-  /**
-   * READ: Get single record by ID
-   */
+  /** Entries with startDate <= date <= endDate (YYYY-MM-DD), file order */
+  async fetch(startDate: string, endDate: string): Promise<DailySalesEntry[]> {
+    return copy(this.data.filter(sale => inDateRange(sale, startDate, endDate)))
+  }
+
   async getById(id: string): Promise<DailySalesEntry> {
     const sale = this.data.find(s => s.id === id)
-    if (!sale) {
-      throw new Error(`Sale with ID ${id} not found`)
-    }
-    return sale
+    if (!sale) throw saleNotFound(id)
+    return copy(sale)
   }
 
-  /**
-   * READ: Get all records
-   */
+  /** All entries, file order (a copy — callers may sort it) */
   async getAll(): Promise<DailySalesEntry[]> {
-    return this.data
+    return copy(this.data)
   }
 
-  /**
-   * READ: Filter by status
-   */
   async getByStatus(status: 'pending' | 'approved'): Promise<DailySalesEntry[]> {
-    return this.data.filter(s => s.status === status)
+    return copy(this.data.filter(s => s.status === status))
   }
 
-  /**
-   * READ: Count total records
-   */
   async count(): Promise<number> {
     return this.data.length
   }
 
-  /**
-   * WRITE: Add new sales record
-   * - Generates unique ID
-   * - Sets submittedAt timestamp
-   * - Saves to JSON file
-   */
-  async add(sale: Omit<DailySalesEntry, 'id' | 'submittedAt'>): Promise<DailySalesEntry> {
-    // Generate unique ID
-    const id = `sales-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`
-
-    // Explicitly create newSale with all required fields
-    const newSale: DailySalesEntry = {
-      id: id,
-      date: sale.date,
-      cashierId: sale.cashierId,
-      cashierName: sale.cashierName,
-      expectedCash: sale.expectedCash ?? 0,
-      expectedQR: sale.expectedQR ?? 0,
-      expectedBank: sale.expectedBank ?? 0,
-      expectedGovernment: sale.expectedGovernment ?? 0,
-      posData: sale.posData,
-      differences: sale.differences,
-      cashReconciliation: sale.cashReconciliation,
-      auditDetails: sale.auditDetails,
-      total: sale.total,
-      status: sale.status,
-      submittedBy: sale.submittedBy,
-      submittedAt: new Date().toISOString(),
-      auditedAt: sale.auditedAt,
-      auditedBy: sale.auditedBy,
-      approvedAt: undefined,
-      approvedBy: undefined,
-      updatedAt: new Date().toISOString(),
-    }
-
-    console.log('[Repository.add] Creating sale with data:', newSale)
-
-    // Validate data
-    this.validateSale(newSale)
-
-    // Add to in-memory data
-    this.data.push(newSale)
-
-    // Save to file
+  /** New id, submittedAt = now; validated */
+  async add(sale: NewDailySalesInput): Promise<DailySalesEntry> {
+    const entry = newSale(sale)
+    this.data.push(entry)
     await this.save()
-
-    console.log(`✅ Added sale: ${id}`)
-    console.log('[Repository.add] Returning to API:', newSale)
-    return newSale
+    console.log(`✅ Added sale: ${entry.id}`)
+    return copy(entry)
   }
 
-  /**
-   * WRITE: Update existing record
-   * - Validates data
-   * - Updates in-memory data
-   * - Saves to JSON file
-   * - Returns the updated entry
-   */
+  /** Merge (id and submittedAt never change); validated; throws when the id is unknown */
   async update(id: string, updates: Partial<DailySalesEntry>): Promise<DailySalesEntry> {
     const index = this.data.findIndex(s => s.id === id)
-    if (index === -1) {
-      throw new Error(`Sale with ID ${id} not found`)
-    }
-
-    // Get existing entry
     const existing = this.data[index]
-    if (!existing) {
-      throw new Error(`Sale with ID ${id} not found`)
-    }
-
-    // Merge updates, ensuring all required fields are preserved
-    const updated: DailySalesEntry = {
-      ...existing,
-      ...updates,
-      id: existing.id, // Always use original id
-      date: updates.date ?? existing.date,
-      cashierId: updates.cashierId ?? existing.cashierId,
-      cashierName: updates.cashierName ?? existing.cashierName,
-      expectedCash: updates.expectedCash ?? existing.expectedCash,
-      expectedQR: updates.expectedQR ?? existing.expectedQR,
-      expectedBank: updates.expectedBank ?? existing.expectedBank,
-      expectedGovernment: updates.expectedGovernment ?? existing.expectedGovernment,
-      posData: updates.posData ?? existing.posData,
-      differences: updates.differences ?? existing.differences,
-      cashReconciliation: updates.cashReconciliation ?? existing.cashReconciliation,
-      auditDetails: updates.auditDetails ?? existing.auditDetails,
-      total: updates.total ?? existing.total,
-      status: updates.status ?? existing.status,
-      submittedBy: updates.submittedBy ?? existing.submittedBy,
-      submittedAt: existing.submittedAt, // Never update
-      auditedAt: updates.auditedAt ?? existing.auditedAt,
-      auditedBy: updates.auditedBy ?? existing.auditedBy,
-      approvedAt: updates.approvedAt ?? existing.approvedAt,
-      approvedBy: updates.approvedBy ?? existing.approvedBy,
-      updatedAt: new Date().toISOString(),
-    }
-
-    // Validate merged data
-    this.validateSale(updated)
-
-    // Update in-memory data
-    this.data[index] = updated
-
-    // Save to file
+    if (!existing) throw saleNotFound(id)
+    const entry = updatedSale(existing, updates)
+    this.data[index] = entry
     await this.save()
-
     console.log(`✅ Updated sale: ${id}`)
-    console.log('[Repository.update] Returning updated entry:', updated)
-    return updated
+    return copy(entry)
   }
 
-  /**
-   * WRITE: Delete record
-   * - Removes from in-memory data
-   * - Saves to JSON file
-   */
   async delete(id: string): Promise<void> {
     const index = this.data.findIndex(s => s.id === id)
-    if (index === -1) {
-      throw new Error(`Sale with ID ${id} not found`)
-    }
-
-    // Remove from in-memory data
+    if (index === -1) throw saleNotFound(id)
     this.data.splice(index, 1)
-
-    // Save to file
     await this.save()
-
     console.log(`✅ Deleted sale: ${id}`)
-  }
-
-  /**
-   * Validate sale data
-   * Throws error if data is invalid
-   */
-  private validateSale(sale: DailySalesEntry): void {
-    if (!sale.date) throw new Error('Date is required')
-    if (!sale.cashierId) throw new Error('Cashier ID is required')
-    if (!sale.cashierName) throw new Error('Cashier name is required')
-    if (!sale.posData) throw new Error('posData is required')
-
-    const total = sale.posData.cash + sale.posData.qr + 
-                  sale.posData.bank + sale.posData.government
-
-    if (total < 0) throw new Error('Total sales cannot be negative')
-    if (sale.cashReconciliation && sale.cashReconciliation.actualAmount < 0) {
-      throw new Error('Actual cash cannot be negative')
-    }
   }
 }
 
-/**
- * Export singleton instance
- * Used throughout the application
- */
 export const salesJsonRepository = new SalesJsonRepository()

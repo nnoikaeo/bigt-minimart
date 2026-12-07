@@ -1,7 +1,9 @@
 # 🗄️ Database Schema (Firestore)
 
 > ⚠️ **Status (Oct 2026)**: This is the **target Firestore schema** from the v1.0 spec (Jan 2026).
-> Firestore is not in use yet — all data lives in JSON files under `public/data/`.
+> Data lives in JSON files under `public/data/` (default). With `DATA_BACKEND=firestore` the
+> server uses Firestore collections that keep the JSON shape (`dailySales`, `mtTransactions`, `bpTransactions`, …),
+> not this schema — see `server/repositories/README.md`.
 > The source of truth for current data shapes is the TypeScript types:
 >
 > | Domain | Types | JSON files |

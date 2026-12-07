@@ -1,6 +1,6 @@
 # Production Launch Plan — API server + Firestore
 
-**Status**: 🔄 In progress — D1–D6 decided (Owner, Nov 30, 2026). PR 1 merged (#184); PR 2 merged (#186); PR 3 in review; next: PR 4.
+**Status**: 🔄 In progress — D1–D6 decided (Owner, Nov 30, 2026). PR 1 merged (#184); PR 2 merged (#186); PR 3 merged (#188); PR 4 in review; next: PR 5.
 **Created**: Nov 30, 2026, after release #181
 **Related**: [DEPLOYMENT.md](./DEPLOYMENT.md) · [CI_CD.md](./CI_CD.md) · [FIREBASE.md](../TECHNICAL/FIREBASE.md) · [server/repositories/README.md](../../server/repositories/README.md)
 
@@ -99,7 +99,7 @@ Two more problems become real once the server runs on the internet:
 - Queries use one field each (no composite indexes); sorting is in memory.
 - Tests: `moneyTransferRepository.contract.spec.ts` (26 cases × JSON + Firestore). It includes rollback, reads after writes in one unit, 5 concurrent read-then-write units with no lost update, and a round trip of the real `public/data` files. Smoke test of the built server on the emulator seeded with `public/data`: GET summaries / transactions / balances / previous return the same data as JSON, and POST without a token returns 401.
 
-### PR 3 — Bill Payment on Firestore — 🔄 in review (Dec 7, 2026)
+### PR 3 — Bill Payment on Firestore — ✅ merged #188 (Dec 7, 2026)
 - Add `IBillPaymentRepository` from the JSON class and implement it on Firestore, with the same collection shape and transaction rules as MT.
 
 **As built** (details in `server/repositories/README.md` → "Units of work"):
@@ -119,11 +119,20 @@ Two more problems become real once the server runs on the internet:
 - MT JSON `addTransaction` now reads the clock once, so `createdAt === updatedAt`. This was a flaky PR 2 assertion.
 - Smoke test of the built server on the emulator, seeded with `public/data`: GET summaries / transactions / balances / previous / favorites return the same data as JSON, and POST without a token returns 401.
 
-### PR 4 — Daily Sales + users/sidebar on Firestore; clean up
+### PR 4 — Daily Sales + users/sidebar on Firestore; clean up — 🔄 in review (Dec 8, 2026)
 - Move `sales-firestore.repository.ts` to `firebase-admin`.
 - Back `users/*` and `sidebar` with Access Control instead of mock data.
 - Remove `admin/test-endpoint`.
 - Make `admin/seed-firestore` a script, not a route (PR 5).
+
+**As built** (details in `server/repositories/README.md`):
+- `sales-firestore.repository.ts` rewritten on `firebase-admin` like BP: collection `dailySales/{id}`, same document shape as `daily-sales.json` (ISO strings, no Timestamps; the old client-SDK code used `daily_sales` + Timestamps). Lists come back in `submittedAt` order, which is the file order. `getSalesRepository()` returns it when `DATA_BACKEND=firestore`; every getter now has a Firestore implementation, so the "still uses JSON" warning is gone.
+- `ISalesRepository` gains `runInTransaction`. Shared rules moved to `sales-flows.ts` (new entry, merge on update, validation). The JSON repo takes a data folder (tests), returns copies (the GET route sorted the in-memory list in place), and gets the same queue + rollback as BP. `seedSales(db, entries)` is there for the PR 5 seed script.
+- Routes: PUT, DELETE and approve run read + check + write in `runInTransaction` (two approvals at once cannot both pass); POST too, so JSON loads the file inside the queue. `GET /api/daily-sales/:id` read Firestore `daily_sales` directly (broken in JSON mode); it now uses the repository. An unknown id gives 404 instead of 500 (`server/utils/sales.ts`). `financeRoutesRequireAuth.spec.ts` checks the four sales write routes use `runInTransaction`.
+- Sidebar: `menu` and `pages/:pageKey` already used Access Control since PR 1 — no change.
+- `/api/users/*` (used by `pages/admin/users.vue`) now reads and writes Access Control users through `server/utils/user-view.ts`: `role` = `primaryRole`; `?role=` matches any of the user's roles; create sets `roles: [role]`; update makes `role` the primary role (added to roles if missing); DELETE is still a soft delete (`isActive: false`, which also disables the Auth account on Firestore). `password` and `posNumber` are not stored (the mock did not use the password either). `server/utils/user-service.ts` (mock) removed.
+- `admin/test-endpoint` removed. `admin/seed-firestore` stays until PR 5.
+- Tests: `salesRepository.contract.spec.ts` (14 cases × JSON + Firestore): reads, copies, date range, status, add / update / delete + validation, reads after writes in one unit, rollback, 5 concurrent approvals (one wins), round trip of the real `daily-sales.json`. `userView.spec.ts` for the users mapping. Smoke test of the built server, JSON and emulator seeded with `public/data`: GET daily-sales list / by id / unknown id 404, users by role / by id / 404, sidebar menu; test-endpoint 404.
 
 ### PR 5 — Server runtime + security
 - `nuxt.config.ts`:
@@ -135,6 +144,7 @@ Two more problems become real once the server runs on the internet:
   - keep the JSON key file for local dev only
 - **Fail closed.** When `NODE_ENV === 'production'` (or `DATA_BACKEND === 'firestore'`), auth must never use the dev bypass. A missing Admin SDK gives 503.
 - Require login on finance GET routes (D6). Extend the guard test to `*.get.ts`.
+- Daily Sales, `users/*` and `sidebar/pages` have no login / role check yet (found in PR 4): add `requireServerRole` to their write routes (approve = owner); take `submittedBy` / `approvedBy` from the token, not the body or the approve route's hard-coded owner fallback. The sales composable and store call `$fetch`, so they must move to `getApiFetch()` first.
 - `firestore.rules`: deny all client access, because only the server reads and writes. `storage.rules` likewise if added.
   - ⚠️ Found in PR 1: the client reads `users/{uid}` at login (`composables/useAuth.ts`: roles, `isActive`, display name). Before denying all, either allow a signed-in user to read only their own `users/{uid}`, or move that read to an API route.
 - Seed script `scripts/seed-firestore.ts`:

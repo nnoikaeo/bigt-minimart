@@ -1,4 +1,9 @@
-import { adminDb } from '~/server/utils/firebase-admin'
+/**
+ * GET /api/daily-sales/[id]
+ * One daily sales entry (404 when the id is unknown)
+ */
+import { getSalesRepository } from '~/server/utils/repositories'
+import { getSaleOr404 } from '~/server/utils/sales'
 
 export default defineEventHandler(async (event) => {
   const id = getRouterParam(event, 'id')
@@ -11,23 +16,13 @@ export default defineEventHandler(async (event) => {
   }
 
   try {
-    const docRef = adminDb.collection('daily_sales').doc(id)
-    const doc = await docRef.get()
-
-    if (!doc.exists) {
-      throw createError({
-        statusCode: 404,
-        message: 'Sales entry not found',
-      })
-    }
+    const repo = getSalesRepository()
+    await repo.init()
+    const entry = await getSaleOr404(repo, id)
 
     return {
       success: true,
-      data: {
-        id: doc.id,
-        ...doc.data(),
-        date: doc.data()?.date?.toDate?.() || doc.data()?.date,
-      },
+      data: entry,
     }
   } catch (error: any) {
     if (error.statusCode) {

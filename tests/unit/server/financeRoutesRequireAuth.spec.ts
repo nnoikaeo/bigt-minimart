@@ -89,3 +89,23 @@ describe('finance write routes require login, role and day status', () => {
     }
   }
 })
+
+/**
+ * Daily Sales (launch plan PR 4): routes that read then write run their body in
+ * runInTransaction. Login / role checks for these routes come with PR 5.
+ */
+describe('daily-sales write routes run in runInTransaction', () => {
+  const dir = join(ROOT, 'daily-sales')
+  const SALES_UNITS = ['index.post.ts', '[id].put.ts', '[id].delete.ts', '[id]/approve.post.ts']
+
+  it('every write route is listed', () => {
+    const routes = listFiles(dir).filter(f => WRITE_ROUTE.test(f)).map(f => relative(dir, f).replace(/\\/g, '/'))
+    expect(routes.sort()).toEqual([...SALES_UNITS].sort())
+  })
+
+  for (const key of SALES_UNITS) {
+    it(`daily-sales/${key} uses runInTransaction`, () => {
+      expect(readFileSync(join(dir, key), 'utf-8')).toContain('getSalesRepository().runInTransaction(')
+    })
+  }
+})

@@ -137,6 +137,8 @@ PUT    /api/daily-sales/:id                             Update record
 DELETE /api/daily-sales/:id                             Delete record
 POST   /api/daily-sales/:id/approve                     Owner approve
 ```
+Unknown id → 404. PUT, DELETE and approve check the entry and write it in one unit
+(`getSalesRepository().runInTransaction`). No login check yet (launch plan PR 5).
 
 ---
 
@@ -152,13 +154,16 @@ PUT    /api/settings/bill-payment-fees
 
 ## Users (`/api/users`)
 ```
-GET    /api/users
-GET    /api/users/:id
-POST   /api/users
-PUT    /api/users/:id
-DELETE /api/users/:id
+GET    /api/users?role=cashier                          Active users; role = any of the user's roles
+GET    /api/users/:id                                   404 when unknown
+POST   /api/users                                       One role → roles [role], primaryRole role
+PUT    /api/users/:id                                   role → primaryRole (added to roles if missing)
+DELETE /api/users/:id                                   Soft delete (isActive: false)
 POST   /api/init-users                                  Seed initial users (setup)
 ```
+Single-role view (used by `pages/admin/users.vue`) of the Access Control users: each user has
+`role` = `primaryRole`. Same data as `/api/access-control/users` (launch plan PR 4; mock data before).
+`password` and `posNumber` are validated but not stored.
 
 ## Access Control (`/api/access-control`)
 ```
@@ -181,8 +186,7 @@ PUT    /api/sidebar/pages/:pageKey                      Update page access
 ## Admin (`/api/admin`) — dev / maintenance
 ```
 POST   /api/admin/migrate-bill-payment-status       🔒  Dry-run + apply status migration
-POST   /api/admin/seed-firestore                        Seed Firestore from JSON (development only)
-POST   /api/admin/test-endpoint                         Test endpoint
+POST   /api/admin/seed-firestore                        Seed Firestore from JSON (development only; becomes a script in PR 5)
 ```
 
 ---
@@ -215,5 +219,5 @@ Expenses (`/api/expenses/*`), Reports (`/api/reports/*`), Export (`/api/export/*
 
 ---
 
-**Last Updated**: Oct 16, 2026
+**Last Updated**: Dec 8, 2026
 **Version**: 2.0

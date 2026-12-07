@@ -1,24 +1,19 @@
-import { userService } from '~/server/utils/user-service'
+/**
+ * GET /api/users?role=cashier
+ * Active users (Access Control repository); `role` keeps users who have that role
+ */
+import { getAccessControlRepository } from '~/server/utils/repositories'
+import { activeUsersWithRole, toUserView } from '~/server/utils/user-view'
 
 export default defineEventHandler(async (event) => {
   try {
-    // Get query parameters
-    const query = getQuery(event)
-    const roleFilter = query.role as string | undefined
-
-    // Get all active users
-    const users = await userService.getAllUsers()
-    let activeUsers = users.filter(u => u.isActive)
-
-    // Filter by role if specified
-    if (roleFilter) {
-      activeUsers = activeUsers.filter(u => u.role === roleFilter)
-    }
+    const roleFilter = getQuery(event).role as string | undefined
+    const users = activeUsersWithRole(await getAccessControlRepository().getAllUsers(), roleFilter).map(toUserView)
 
     return {
       success: true,
-      data: activeUsers,
-      count: activeUsers.length,
+      data: users,
+      count: users.length,
     }
   } catch (error: any) {
     console.error('Error getting users:', error)

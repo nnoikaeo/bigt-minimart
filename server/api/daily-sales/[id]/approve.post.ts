@@ -12,6 +12,7 @@
  */
 
 import { getSalesRepository } from '~/server/utils/repositories'
+import { getSaleOr404 } from '~/server/utils/sales'
 import type { DailySalesEntry } from '~/types/repositories'
 
 export default defineEventHandler(async (event) => {
@@ -52,46 +53,33 @@ export default defineEventHandler(async (event) => {
       })
     }
 
-    // Initialize repository
-    await getSalesRepository().init()
+    // Status check + update as one unit (two approvals at once cannot both pass)
+    const approvedEntry = await getSalesRepository().runInTransaction(async (repo) => {
+      const existingEntry = await getSaleOr404(repo, id)
 
-    // Get existing entry
-    const existingEntry = await getSalesRepository().getById(id)
+      if (existingEntry.status === 'approved') {
+        throw createError({
+          statusCode: 400,
+          message: 'Entry is already approved',
+        })
+      }
 
-    if (!existingEntry) {
-      throw createError({
-        statusCode: 404,
-        message: 'Sales entry not found',
-      })
-    }
+      if (existingEntry.status !== 'pending') {
+        throw createError({
+          statusCode: 400,
+          message: 'Only pending entries can be approved',
+        })
+      }
 
-    // Validate entry can be approved
-    if (existingEntry.status === 'approved') {
-      throw createError({
-        statusCode: 400,
-        message: 'Entry is already approved',
-      })
-    }
+      console.log('[POST /api/daily-sales/[id]/approve] Approving entry:', id)
 
-    if (existingEntry.status !== 'pending') {
-      throw createError({
-        statusCode: 400,
-        message: 'Only pending entries can be approved',
-      })
-    }
-
-    console.log('[POST /api/daily-sales/[id]/approve] Approving entry:', id)
-
-    // Prepare approval update
-    const approvalData: Partial<DailySalesEntry> = {
-      status: 'approved',
-      approvedAt: new Date().toISOString(),
-      approvedBy: userId,
-      updatedAt: new Date().toISOString(),
-    }
-
-    // Update via repository
-    const approvedEntry = await getSalesRepository().update(id, approvalData)
+      const approvalData: Partial<DailySalesEntry> = {
+        status: 'approved',
+        approvedAt: new Date().toISOString(),
+        approvedBy: userId,
+      }
+      return repo.update(id, approvalData)
+    })
 
     console.log('[POST /api/daily-sales/[id]/approve] Entry approved:', approvedEntry)
 

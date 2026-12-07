@@ -20,7 +20,7 @@ either: they call a getter from **`server/utils/repositories.ts`** (production l
 | `getSettingsRepository()` | `SettingsJsonRepository` | `SettingsFirestoreRepository` |
 | `getMoneyTransferRepository()` | `moneyTransferJsonRepository` | `MoneyTransferFirestoreRepository` |
 | `getBillPaymentRepository()` | `billPaymentJsonRepository` | `BillPaymentFirestoreRepository` |
-| `getSalesRepository()` | `salesJsonRepository` | JSON until PR 4 (warning logged once) |
+| `getSalesRepository()` | `salesJsonRepository` | `SalesFirestoreRepository` |
 
 - An unknown `DATA_BACKEND` value throws (a typo never silently falls back to JSON).
 - The Admin SDK (`server/utils/firebase-admin.ts`) is imported only on the first Firestore call,
@@ -33,7 +33,7 @@ either: they call a getter from **`server/utils/repositories.ts`** (production l
 
 | Domain | Interface | JSON | Firestore | Data |
 |--------|-----------|------|-----------|------|
-| Daily Sales | `ISalesRepository` (`types/repositories.ts`) | `sales-json.repository.ts` | `sales-firestore.repository.ts` (client SDK, not wired — PR 4) | `daily-sales.json` |
+| Daily Sales | `ISalesRepository` (`types/repositories.ts`) | `sales-json.repository.ts` | `sales-firestore.repository.ts` | JSON: `daily-sales.json` · Firestore: `dailySales/{id}` (same document shape as the JSON records) |
 | Money Transfer | `IMoneyTransferRepository` (`types/repositories.ts`) | `money-transfer-json.repository.ts` | `money-transfer-firestore.repository.ts` | JSON: `money-transfer-{transactions,balances,summaries,favorites}.json` · Firestore: `mtTransactions/{id}`, `mtSummaries/{date}`, `mtBalances/{date}`, `mtFavorites/{id}` (same document shape as the JSON records) |
 | Bill Payment | `IBillPaymentRepository` (`types/bill-payment.ts`) | `bill-payment-json.repository.ts` | `bill-payment-firestore.repository.ts` | JSON: `bill-payment-{transactions,balances,summaries,favorites}.json` · Firestore: `bpTransactions/{id}`, `bpSummaries/{date}`, `bpBalances/{date}`, `bpFavorites/{id}` (same document shape as the JSON records) |
 | Access Control | `IAccessControlRepository` (`access-control.repository.ts`) | `access-control-json.repository.ts` | `access-control-firestore.repository.ts` | JSON: `users.json`, `roles.json`, `permissions.json`, `role-permissions.json`, `sidebar-menu.json` · Firestore: `users/{uid}`, `roles/{id}`, `permissions/{id}`, `rolePermissions/{roleId}`, `sidebarMenu/main` (`{ menu }`) |
@@ -47,6 +47,8 @@ Firestore notes:
   the same field names as `users.json`.
 - With no saved fee config, both Settings implementations return the defaults in
   `settings.repository.ts`.
+- `/api/users/*` (single-role view for `pages/admin/users.vue`) and `/api/sidebar/*` read and
+  write through the Access Control repository; there is no other user store.
 
 ## 🔒 Units of work (`runInTransaction`)
 
@@ -65,7 +67,11 @@ that every read-then-write route uses it, with the day-status check inside:
 Do not nest `runInTransaction`. The callback may run more than once on Firestore — keep it free of
 side effects other than repository calls (logging is fine).
 
-Shared rules: `money-transfer-flows.ts` (completeStep1/2, requestCorrection, setOpeningBalance,
+Daily Sales does the same for edit, delete and approve (check the entry's status, then write), and
+for create (so JSON loads its file inside the queue): `getSalesRepository().runInTransaction(…)`.
+The guard test checks these four routes too.
+
+Shared rules: `sales-flows.ts` (new entry, merge on update, validation), `money-transfer-flows.ts` (completeStep1/2, requestCorrection, setOpeningBalance,
 completeDraftTransaction, validation) and `bill-payment-flows.ts` (completeStep1/2, submitAudit,
 submitOwnerApproval, the balance recalculation) are used by both implementations of their domain.
 In Bill Payment, adding / updating / deleting a transaction and setting the opening balance
@@ -109,8 +115,8 @@ and the transactions, clears Step 2 / audit / owner decision and stores `correct
 ## 🔥 Migrating to Firestore
 
 Plan and order: [PRODUCTION_LAUNCH_PLAN.md](../../docs/DEVELOPMENT/PRODUCTION_LAUNCH_PLAN.md).
-Done: factory + Access Control + Settings (PR 1), Money Transfer (PR 2), Bill Payment (PR 3).
-Next: Daily Sales + users/sidebar clean-up (PR 4). For each domain: Firestore repo on `firebase-admin`
+Done: factory + Access Control + Settings (PR 1), Money Transfer (PR 2), Bill Payment (PR 3),
+Daily Sales + `/api/users` on Access Control (PR 4). Next: server runtime + security (PR 5). For each domain: Firestore repo on `firebase-admin`
 against the same interface, a contract test, then switch its getter in `server/utils/repositories.ts`.
 
 ## 🔐 Security
@@ -129,5 +135,5 @@ against the same interface, a contract test, then switch its getter in `server/u
 
 ---
 
-**Last Updated**: Dec 7, 2026
-**Status**: Factory in place (JSON default); Access Control + Settings + Money Transfer + Bill Payment on Firestore; Sales on JSON
+**Last Updated**: Dec 8, 2026
+**Status**: Factory in place (JSON default); every domain implemented on JSON and Firestore

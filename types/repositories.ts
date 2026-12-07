@@ -130,6 +130,13 @@ export interface ISalesRepository {
    * Count total records
    */
   count(): Promise<number>
+
+  /**
+   * Run `fn` as one unit of work: its reads and writes happen together (JSON: one unit at a
+   * time, rolled back on error; Firestore: one transaction, retried on conflict). Use only
+   * `repo` inside, and do not nest.
+   */
+  runInTransaction<T>(fn: (repo: ISalesRepository) => Promise<T>): Promise<T>
 }
 
 /**

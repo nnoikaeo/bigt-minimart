@@ -6,8 +6,8 @@
  * - `json` (default) — public/data/*.json, local development
  * - `firestore`      — Firestore through firebase-admin (deployed environments, emulator)
  *
- * Firestore is implemented for Access Control, Settings, Money Transfer and Bill Payment.
- * Daily Sales still uses JSON in both modes until PR 4 (a warning is logged once).
+ * Every domain is implemented on both: Access Control, Settings, Money Transfer, Bill Payment
+ * and Daily Sales.
  *
  * The Admin SDK (server/utils/firebase-admin.ts) is imported only on the first Firestore call,
  * so DATA_BACKEND=json behaves exactly as before.
@@ -27,6 +27,8 @@ import { billPaymentJsonRepository } from '~/server/repositories/bill-payment-js
 import { BillPaymentFirestoreRepository } from '~/server/repositories/bill-payment-firestore.repository'
 import type { IBillPaymentRepository } from '~/types/bill-payment'
 import { salesJsonRepository } from '~/server/repositories/sales-json.repository'
+import { SalesFirestoreRepository } from '~/server/repositories/sales-firestore.repository'
+import type { ISalesRepository } from '~/types/repositories'
 
 export type DataBackend = 'json' | 'firestore'
 
@@ -59,18 +61,6 @@ function once<T>(key: string, create: () => T): T {
 /** Tests only: forget the cached instances */
 export function resetRepositoryCache(): void {
   for (const key of Object.keys(cache)) delete cache[key]
-  warned.clear()
-}
-
-const warned = new Set<string>()
-
-/** Domains not on Firestore yet keep using JSON; say so once per process */
-function jsonUntilMigrated<T>(domain: string, pr: string, repo: T): T {
-  if (getDataBackend() === 'firestore' && !warned.has(domain)) {
-    warned.add(domain)
-    console.warn(`[repositories] DATA_BACKEND=firestore: ${domain} still uses JSON files until ${pr}`)
-  }
-  return repo
 }
 
 // =========================================================================
@@ -101,6 +91,8 @@ export function getBillPaymentRepository(): IBillPaymentRepository {
     : billPaymentJsonRepository
 }
 
-export function getSalesRepository(): typeof salesJsonRepository {
-  return jsonUntilMigrated('Daily Sales', 'PR 4', salesJsonRepository)
+export function getSalesRepository(): ISalesRepository {
+  return getDataBackend() === 'firestore'
+    ? once('sales:firestore', () => new SalesFirestoreRepository(adminDb))
+    : salesJsonRepository
 }
