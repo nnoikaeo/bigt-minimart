@@ -126,3 +126,82 @@ export interface BillPaymentFavorite {
   defaultCommission?: number
   createdAt: string
 }
+
+/** Auditor's submission (POST /api/bill-payment/summaries/[date]/audit) */
+export interface BillPaymentAuditInput {
+  outcome: 'audited' | 'audited_with_issues' | 'needs_correction'
+  auditedBy?: string
+  auditedByName?: string
+  auditBankStatementAmount?: number
+  auditBankBalanceMatches?: boolean
+  auditorActualBillPaymentCash?: number
+  auditorActualServiceFeeCash?: number
+  auditExpectedClosingBalance?: number
+  auditBankStatementVsClosingDiff?: number
+  auditBankStatementVsClosingMatches?: boolean
+  auditTxnIssueStatus?: Record<string, true>
+  auditFindings?: string
+  auditTransactionsVerified?: number
+  auditTransactionsWithIssues?: number
+  correctionNotes?: string
+}
+
+/** Owner's decision (POST /api/bill-payment/summaries/[date]/approve) */
+export interface BillPaymentApprovalInput {
+  decision: 'approved' | 'approved_with_notes' | 'needs_correction'
+  approvalNotes?: string
+  approvedBy?: string
+  approvedByName?: string
+}
+
+/**
+ * Bill Payment repository (server/repositories) — JSON and Firestore implement it.
+ * Adding, updating or deleting a transaction and setting the opening balance recalculate
+ * the day's balance (opening balance + completed transactions).
+ */
+export interface IBillPaymentRepository {
+  init(): Promise<void>
+
+  /**
+   * Run several calls as one unit of work (all or nothing). Write routes that read and then
+   * write wrap their body in it. JSON: one unit at a time + rollback on error;
+   * Firestore: one Firestore transaction. Do not nest.
+   */
+  runInTransaction<T>(fn: (repo: IBillPaymentRepository) => Promise<T>): Promise<T>
+
+  // Transactions
+  getTransaction(id: string): Promise<BillPaymentTransaction>
+  getTransactionsByDate(date: string): Promise<BillPaymentTransaction[]>
+  getTransactionsByDateRange(startDate: string, endDate: string): Promise<BillPaymentTransaction[]>
+  addTransaction(data: Omit<BillPaymentTransaction, 'id'>): Promise<BillPaymentTransaction>
+  updateTransaction(id: string, updates: Partial<BillPaymentTransaction>): Promise<BillPaymentTransaction>
+  deleteTransaction(id: string): Promise<void>
+
+  // Balances
+  getCurrentBalance(date: string): Promise<BillPaymentBalance>
+  initializeBalance(date: string): Promise<BillPaymentBalance>
+  setOpeningBalance(date: string, amount: number, source: 'carryover' | 'manual', userId?: string): Promise<BillPaymentBalance>
+  getPreviousDayBalance(date: string): Promise<BillPaymentBalance | null>
+
+  // Daily summaries
+  getAllSummaries(): Promise<BillPaymentDailySummary[]>
+  getDailySummary(date: string): Promise<BillPaymentDailySummary | null>
+  /** Returns the existing summary when the day already has one */
+  createDailySummary(date: string): Promise<BillPaymentDailySummary>
+  updateDailySummary(date: string, updates: Partial<BillPaymentDailySummary>): Promise<BillPaymentDailySummary>
+
+  // Workflow
+  completeStep1(date: string, userId: string, userName: string): Promise<BillPaymentDailySummary>
+  completeStep2(date: string, step2Data: Partial<BillPaymentDailySummary>): Promise<BillPaymentDailySummary>
+  /** outcome `needs_correction` sends the day back to Manager (keeps Step 1, clears Step 2 + audit) */
+  submitAudit(date: string, auditData: BillPaymentAuditInput): Promise<BillPaymentDailySummary>
+  /** decision `needs_correction` sends the day back to Manager (keeps Step 1, clears Step 2 / audit / approval) */
+  submitOwnerApproval(date: string, approvalData: BillPaymentApprovalInput): Promise<BillPaymentDailySummary>
+
+  // Favorites
+  getFavorites(): Promise<BillPaymentFavorite[]>
+  getFavoritesByTab(tab: 1 | 2 | 3 | 4 | 5): Promise<BillPaymentFavorite[]>
+  addFavorite(data: Omit<BillPaymentFavorite, 'id' | 'createdAt'>): Promise<BillPaymentFavorite>
+  updateFavorite(id: string, data: Partial<Omit<BillPaymentFavorite, 'id' | 'createdAt'>>): Promise<BillPaymentFavorite>
+  deleteFavorite(id: string): Promise<void>
+}

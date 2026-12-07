@@ -1,20 +1,35 @@
 /**
- * JSON Repository Implementation for Bill Payment Service
- * ✅ Used during development
- * 📝 Uses local JSON files for data storage
- * 🔄 Can be swapped with FirestoreRepository later without changing stores/components
+ * JSON implementation of IBillPaymentRepository (DATA_BACKEND=json, the default).
+ * Data: public/data/bill-payment-{transactions,summaries,balances,favorites}.json
+ *
+ * The workflow rules come from bill-payment-flows.ts, which the Firestore repository uses too.
  */
 
 import { promises as fs } from 'fs'
 import { join } from 'path'
 import type {
+  BillPaymentApprovalInput,
+  BillPaymentAuditInput,
   BillPaymentTransaction,
   BillPaymentDailySummary,
   BillPaymentBalance,
   BillPaymentFavorite,
+  IBillPaymentRepository,
 } from '~/types/bill-payment'
+import {
+  completeStep1Flow,
+  completeStep2Flow,
+  newBalance,
+  newDailySummary,
+  newFavoriteId,
+  newTransactionId,
+  recalculatedBalance,
+  submitAuditFlow,
+  submitOwnerApprovalFlow,
+  withOpeningBalance,
+} from './bill-payment-flows'
 
-export class BillPaymentJsonRepository {
+export class BillPaymentJsonRepository implements IBillPaymentRepository {
   private transactions: BillPaymentTransaction[] = []
   private summaries: BillPaymentDailySummary[] = []
   private balances: BillPaymentBalance[] = []
@@ -25,66 +40,81 @@ export class BillPaymentJsonRepository {
   private balancesFile: string
   private favoritesFile: string
 
-  constructor() {
-    this.transactionsFile = join(process.cwd(), 'public', 'data', 'bill-payment-transactions.json')
-    this.summariesFile = join(process.cwd(), 'public', 'data', 'bill-payment-summaries.json')
-    this.balancesFile = join(process.cwd(), 'public', 'data', 'bill-payment-balances.json')
-    this.favoritesFile = join(process.cwd(), 'public', 'data', 'bill-payment-favorites.json')
+  /** Number of save() calls — runInTransaction uses it to know whether a failed unit wrote files */
+  private saveCount = 0
+  /** runInTransaction queue: one unit of work at a time */
+  private lock: Promise<unknown> = Promise.resolve()
+
+  /** @param dataDir folder with the JSON files (default `public/data`; tests pass a temp folder) */
+  constructor(private dataDir: string = join(process.cwd(), 'public', 'data')) {
+    this.transactionsFile = join(dataDir, 'bill-payment-transactions.json')
+    this.summariesFile = join(dataDir, 'bill-payment-summaries.json')
+    this.balancesFile = join(dataDir, 'bill-payment-balances.json')
+    this.favoritesFile = join(dataDir, 'bill-payment-favorites.json')
+  }
+
+  /**
+   * Run `fn` as one unit of work: units run one at a time (no interleaving between requests),
+   * and when `fn` throws after writing, the data is put back as it was before `fn` and saved.
+   * Do not call runInTransaction again inside `fn` (it would wait for itself).
+   */
+  async runInTransaction<T>(fn: (repo: IBillPaymentRepository) => Promise<T>): Promise<T> {
+    const unit = async (): Promise<T> => {
+      await this.init()
+      const before = structuredClone({
+        transactions: this.transactions,
+        summaries: this.summaries,
+        balances: this.balances,
+        favorites: this.favorites,
+      })
+      const savesBefore = this.saveCount
+      try {
+        return await fn(this)
+      } catch (error) {
+        this.transactions = before.transactions
+        this.summaries = before.summaries
+        this.balances = before.balances
+        this.favorites = before.favorites
+        if (this.saveCount !== savesBefore) {
+          try {
+            await this.save()
+          } catch (saveError) {
+            console.error('❌ [bill-payment] Could not roll back JSON files:', saveError)
+          }
+        }
+        throw error
+      }
+    }
+    const result = this.lock.then(unit, unit)
+    this.lock = result.catch(() => undefined)
+    return result
   }
 
   // ─── Init & Persistence ──────────────────────────────────────────────────────
 
   async init(): Promise<void> {
-    try {
+    const load = async <T>(file: string): Promise<T[]> => {
       try {
-        const content = await fs.readFile(this.transactionsFile, 'utf-8')
-        this.transactions = JSON.parse(content) as BillPaymentTransaction[]
+        return JSON.parse(await fs.readFile(file, 'utf-8')) as T[]
       } catch {
-        this.transactions = []
+        return []
       }
-
-      try {
-        const content = await fs.readFile(this.summariesFile, 'utf-8')
-        this.summaries = JSON.parse(content) as BillPaymentDailySummary[]
-      } catch {
-        this.summaries = []
-      }
-
-      try {
-        const content = await fs.readFile(this.balancesFile, 'utf-8')
-        this.balances = JSON.parse(content) as BillPaymentBalance[]
-      } catch {
-        this.balances = []
-      }
-
-      try {
-        const content = await fs.readFile(this.favoritesFile, 'utf-8')
-        this.favorites = JSON.parse(content) as BillPaymentFavorite[]
-      } catch {
-        this.favorites = []
-      }
-
-      console.log(`✅ [bill-payment] Loaded ${this.transactions.length} transactions`)
-      console.log(`✅ [bill-payment] Loaded ${this.summaries.length} summaries`)
-      console.log(`✅ [bill-payment] Loaded ${this.balances.length} balance records`)
-      console.log(`✅ [bill-payment] Loaded ${this.favorites.length} favorites`)
-    } catch (error) {
-      console.log('📝 [bill-payment] Starting with empty data')
-      this.transactions = []
-      this.summaries = []
-      this.balances = []
-      this.favorites = []
     }
-  }
+    this.transactions = await load<BillPaymentTransaction>(this.transactionsFile)
+    this.summaries = await load<BillPaymentDailySummary>(this.summariesFile)
+    this.balances = await load<BillPaymentBalance>(this.balancesFile)
+    this.favorites = await load<BillPaymentFavorite>(this.favoritesFile)
 
-  private async ensureDataDir(): Promise<void> {
-    const dir = join(process.cwd(), 'public', 'data')
-    await fs.mkdir(dir, { recursive: true })
+    console.log(`✅ [bill-payment] Loaded ${this.transactions.length} transactions`)
+    console.log(`✅ [bill-payment] Loaded ${this.summaries.length} summaries`)
+    console.log(`✅ [bill-payment] Loaded ${this.balances.length} balance records`)
+    console.log(`✅ [bill-payment] Loaded ${this.favorites.length} favorites`)
   }
 
   private async save(): Promise<void> {
+    this.saveCount++
     try {
-      await this.ensureDataDir()
+      await fs.mkdir(this.dataDir, { recursive: true })
       await fs.writeFile(this.transactionsFile, JSON.stringify(this.transactions, null, 2), 'utf-8')
       await fs.writeFile(this.summariesFile, JSON.stringify(this.summaries, null, 2), 'utf-8')
       await fs.writeFile(this.balancesFile, JSON.stringify(this.balances, null, 2), 'utf-8')
@@ -122,13 +152,11 @@ export class BillPaymentJsonRepository {
   async addTransaction(
     data: Omit<BillPaymentTransaction, 'id'>
   ): Promise<BillPaymentTransaction> {
-    const id = `bptxn-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`
+    const id = newTransactionId()
     const newTxn: BillPaymentTransaction = { ...data, id }
 
     this.transactions.push(newTxn)
-
-    // Recalculate balance for this date
-    await this.recalculateBalance(data.date)
+    this.recalculateBalance(data.date)
 
     await this.save()
     console.log(`✅ [bill-payment] Added transaction: ${id}`)
@@ -146,8 +174,7 @@ export class BillPaymentJsonRepository {
     const updated: BillPaymentTransaction = { ...existing, ...updates, id: existing.id }
     this.transactions[index] = updated
 
-    // Recalculate balance for this date
-    await this.recalculateBalance(existing.date)
+    this.recalculateBalance(existing.date)
 
     await this.save()
     console.log(`✅ [bill-payment] Updated transaction: ${id}`)
@@ -158,81 +185,33 @@ export class BillPaymentJsonRepository {
     const txn = this.transactions.find(t => t.id === id)
     if (!txn) throw new Error(`Transaction ${id} not found`)
 
-    const date = txn.date
     this.transactions = this.transactions.filter(t => t.id !== id)
 
-    await this.recalculateBalance(date)
+    this.recalculateBalance(txn.date)
     await this.save()
     console.log(`✅ [bill-payment] Deleted transaction: ${id}`)
   }
 
   // ─── Balance ──────────────────────────────────────────────────────────────────
 
-  /**
-   * Recalculate balance for a date from opening balance + all completed transactions.
-   * bill_payment completed: bankAccount -= amount, billPaymentCash += amount, serviceFeeCash += commission
-   * owner_deposit completed: bankAccount += amount
-   * draft / on_hold / cancelled: no change
-   */
-  private async recalculateBalance(date: string): Promise<void> {
-    let balance = this.balances.find(b => b.date === date)
-    if (!balance) {
-      balance = await this.initializeBalance(date)
-    }
-
-    const openingBank = balance.openingBalance ?? 0
-
-    let bankAccount = openingBank
-    let billPaymentCash = 0
-    let serviceFeeCash = 0
-
-    const dayTxns = this.transactions
-      .filter(t => t.date === date && t.status === 'completed')
-      .sort((a, b) => a.timestamp.localeCompare(b.timestamp))
-
-    for (const txn of dayTxns) {
-      if (txn.transactionType === 'bill_payment') {
-        bankAccount -= txn.amount
-        billPaymentCash += txn.amount
-        serviceFeeCash += txn.commission ?? 0
-      } else if (txn.transactionType === 'owner_deposit') {
-        bankAccount += txn.amount
-      }
-    }
-
+  /** Recompute the day's balance in memory (creates it when missing); the caller saves */
+  private recalculateBalance(date: string): void {
     const idx = this.balances.findIndex(b => b.date === date)
-    if (idx !== -1) {
-      this.balances[idx] = {
-        ...this.balances[idx]!,
-        bankAccount,
-        billPaymentCash,
-        serviceFeeCash,
-        updatedAt: new Date().toISOString(),
-      }
-    }
+    const balance = idx === -1 ? newBalance(date) : this.balances[idx]!
+    const updated = recalculatedBalance(balance, this.transactions)
+    if (idx === -1) this.balances.push(updated)
+    else this.balances[idx] = updated
   }
 
   async getCurrentBalance(date: string): Promise<BillPaymentBalance> {
-    let balance = this.balances.find(b => b.date === date)
-    if (!balance) {
-      balance = await this.initializeBalance(date)
-    }
-    return balance
+    return this.balances.find(b => b.date === date) ?? this.initializeBalance(date)
   }
 
   async initializeBalance(date: string): Promise<BillPaymentBalance> {
     const existing = this.balances.find(b => b.date === date)
     if (existing) return existing
 
-    const balance: BillPaymentBalance = {
-      id: `bpbal-${date}`,
-      date,
-      bankAccount: 0,
-      billPaymentCash: 0,
-      serviceFeeCash: 0,
-      history: [],
-      updatedAt: new Date().toISOString(),
-    }
+    const balance = newBalance(date)
     this.balances.push(balance)
     await this.save()
     console.log(`✅ [bill-payment] Initialized balance for ${date}`)
@@ -245,23 +224,12 @@ export class BillPaymentJsonRepository {
     source: 'carryover' | 'manual',
     userId?: string
   ): Promise<BillPaymentBalance> {
-    let balance = this.balances.find(b => b.date === date)
-    if (!balance) {
-      balance = await this.initializeBalance(date)
-    }
-
     const idx = this.balances.findIndex(b => b.date === date)
-    this.balances[idx] = {
-      ...this.balances[idx]!,
-      openingBalance: Number(amount),
-      openingBalanceSetAt: new Date().toISOString(),
-      openingBalanceSource: source,
-      openingBalanceSetBy: userId,
-      updatedAt: new Date().toISOString(),
-    }
+    const balance = withOpeningBalance(idx === -1 ? newBalance(date) : this.balances[idx]!, amount, source, userId)
+    if (idx === -1) this.balances.push(balance)
+    else this.balances[idx] = balance
 
-    // Recalculate totals with new opening balance
-    await this.recalculateBalance(date)
+    this.recalculateBalance(date)
     await this.save()
     return this.balances.find(b => b.date === date)!
   }
@@ -287,13 +255,7 @@ export class BillPaymentJsonRepository {
     const existing = this.summaries.find(s => s.date === date)
     if (existing) return existing
 
-    const summary: BillPaymentDailySummary = {
-      id: `bpsum-${date}`,
-      date,
-      workflowStatus: 'step1_in_progress',
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    }
+    const summary = newDailySummary(date)
     this.summaries.push(summary)
     await this.save()
     console.log(`✅ [bill-payment] Created summary for ${date}`)
@@ -324,151 +286,20 @@ export class BillPaymentJsonRepository {
 
   // ─── Workflow Steps ───────────────────────────────────────────────────────────
 
-  async completeStep1(
-    date: string,
-    userId: string,
-    userName: string
-  ): Promise<BillPaymentDailySummary> {
-    let summary = await this.getDailySummary(date)
-    if (!summary) summary = await this.createDailySummary(date)
-
-    const txns = await this.getTransactionsByDate(date)
-    const completedTxns = txns.filter(t => t.status === 'completed')
-    const cancelledTxns = txns.filter(t => t.status === 'cancelled')
-
-    return this.updateDailySummary(date, {
-      workflowStatus: 'step1_completed',
-      step1CompletedAt: new Date().toISOString(),
-      step1CompletedBy: userId,
-      step1CompletedByName: userName,
-      step1TotalTransactions: txns.length,
-      step1SuccessTransactions: completedTxns.length,
-      step1FailedTransactions: cancelledTxns.length,
-      step1TotalAmount: completedTxns.reduce((s, t) => s + t.amount, 0),
-      step1TotalCommission: completedTxns.reduce((s, t) => s + (t.commission ?? 0), 0),
-    })
+  async completeStep1(date: string, userId: string, userName: string): Promise<BillPaymentDailySummary> {
+    return completeStep1Flow(this, date, userId, userName)
   }
 
-  async completeStep2(date: string, step2Data: any): Promise<BillPaymentDailySummary> {
-    const summary = await this.getDailySummary(date)
-    if (!summary) throw new Error(`Summary for ${date} not found`)
-
-    const hasDiscrepancies =
-      step2Data.step2ActualBillPaymentCash !== step2Data.step2ExpectedBillPaymentCash ||
-      step2Data.step2ActualServiceFeeCash !== step2Data.step2ExpectedServiceFeeCash
-
-    return this.updateDailySummary(date, {
-      ...step2Data,
-      step2CompletedAt: new Date().toISOString(),
-      step2HasDiscrepancies: hasDiscrepancies,
-      workflowStatus: hasDiscrepancies ? 'step2_completed_with_notes' : 'step2_completed',
-    })
+  async completeStep2(date: string, step2Data: Partial<BillPaymentDailySummary>): Promise<BillPaymentDailySummary> {
+    return completeStep2Flow(this, date, step2Data)
   }
 
-  async submitAudit(date: string, auditData: any): Promise<BillPaymentDailySummary> {
-    const summary = await this.getDailySummary(date)
-    if (!summary) throw new Error(`Summary for ${date} not found`)
-
-    const isCorrection = auditData.outcome === 'needs_correction'
-
-    const updates: Partial<BillPaymentDailySummary> = {
-      auditedAt: new Date().toISOString(),
-      auditedBy: auditData.auditedBy,
-      auditedByName: auditData.auditedByName,
-      auditBankStatementAmount: auditData.auditBankStatementAmount,
-      auditBankBalanceMatches: auditData.auditBankBalanceMatches,
-      auditorActualBillPaymentCash: auditData.auditorActualBillPaymentCash,
-      auditorActualServiceFeeCash: auditData.auditorActualServiceFeeCash,
-      auditExpectedClosingBalance: auditData.auditExpectedClosingBalance,
-      auditBankStatementVsClosingDiff: auditData.auditBankStatementVsClosingDiff,
-      auditBankStatementVsClosingMatches: auditData.auditBankStatementVsClosingMatches,
-      auditTxnIssueStatus: auditData.auditTxnIssueStatus,
-      auditFindings: auditData.auditFindings,
-      auditTransactionsVerified: auditData.auditTransactionsVerified,
-      auditTransactionsWithIssues: auditData.auditTransactionsWithIssues,
-      workflowStatus: isCorrection
-        ? 'needs_correction'
-        : auditData.outcome === 'audited_with_issues' || auditData.auditTransactionsWithIssues > 0
-          ? 'audited_with_issues'
-          : 'audited',
-    }
-
-    // Approach C: on correction, clear Step 2 but preserve Step 1 and transactions
-    if (isCorrection) {
-      updates.needsCorrectionFrom = summary.workflowStatus
-      updates.correctionNotes = auditData.correctionNotes
-      updates.correctionRequestedAt = new Date().toISOString()
-      updates.correctionRequestedBy = auditData.auditedBy
-      // Clear Step 2 so manager must re-verify
-      updates.step2CompletedAt = undefined
-      updates.step2CompletedBy = undefined
-      updates.step2CompletedByName = undefined
-      updates.step2ExpectedBillPaymentCash = undefined
-      updates.step2ActualBillPaymentCash = undefined
-      updates.step2ExpectedServiceFeeCash = undefined
-      updates.step2ActualServiceFeeCash = undefined
-      updates.step2HasDiscrepancies = undefined
-      updates.step2VerificationNotes = undefined
-      // Clear previous audit record (fresh audit after correction)
-      updates.auditedAt = undefined
-      updates.auditedBy = undefined
-      updates.auditedByName = undefined
-      updates.auditFindings = undefined
-      updates.auditorActualBillPaymentCash = undefined
-      updates.auditorActualServiceFeeCash = undefined
-      updates.auditExpectedClosingBalance = undefined
-      updates.auditBankStatementVsClosingDiff = undefined
-      updates.auditBankStatementVsClosingMatches = undefined
-      updates.auditTxnIssueStatus = undefined
-    }
-
-    return this.updateDailySummary(date, updates)
+  async submitAudit(date: string, auditData: BillPaymentAuditInput): Promise<BillPaymentDailySummary> {
+    return submitAuditFlow(this, date, auditData)
   }
 
-  async submitOwnerApproval(date: string, approvalData: any): Promise<BillPaymentDailySummary> {
-    const summary = await this.getDailySummary(date)
-    if (!summary) throw new Error(`Summary for ${date} not found`)
-
-    const isCorrection = approvalData.decision === 'needs_correction'
-    const workflowStatus = isCorrection
-      ? 'needs_correction'
-      : approvalData.decision === 'approved_with_notes'
-        ? 'approved_with_notes'
-        : 'approved'
-
-    const updates: Partial<BillPaymentDailySummary> = {
-      approvedAt: new Date().toISOString(),
-      approvedBy: approvalData.approvedBy,
-      approvedByName: approvalData.approvedByName,
-      approvalNotes: approvalData.approvalNotes,
-      workflowStatus,
-    }
-
-    if (isCorrection) {
-      updates.needsCorrectionFrom = summary.workflowStatus
-      updates.correctionNotes = approvalData.approvalNotes
-      updates.correctionRequestedAt = new Date().toISOString()
-      updates.correctionRequestedBy = approvalData.approvedBy
-      // Clear Step 2 so manager must re-verify
-      updates.step2CompletedAt = undefined
-      updates.step2CompletedBy = undefined
-      updates.step2CompletedByName = undefined
-      updates.step2ExpectedBillPaymentCash = undefined
-      updates.step2ActualBillPaymentCash = undefined
-      updates.step2ExpectedServiceFeeCash = undefined
-      updates.step2ActualServiceFeeCash = undefined
-      updates.step2HasDiscrepancies = undefined
-      updates.step2VerificationNotes = undefined
-      updates.auditedAt = undefined
-      updates.auditedBy = undefined
-      updates.auditedByName = undefined
-      updates.auditFindings = undefined
-      updates.approvedAt = undefined
-      updates.approvedBy = undefined
-      updates.approvedByName = undefined
-    }
-
-    return this.updateDailySummary(date, updates)
+  async submitOwnerApproval(date: string, approvalData: BillPaymentApprovalInput): Promise<BillPaymentDailySummary> {
+    return submitOwnerApprovalFlow(this, date, approvalData)
   }
 
   // ─── Favorites ───────────────────────────────────────────────────────────────
@@ -490,7 +321,7 @@ export class BillPaymentJsonRepository {
     }
     const newFav: BillPaymentFavorite = {
       ...data,
-      id: `bpfav-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
+      id: newFavoriteId(),
       createdAt: new Date().toISOString(),
     }
     this.favorites.push(newFav)

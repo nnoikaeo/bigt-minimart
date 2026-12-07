@@ -59,7 +59,7 @@ transactions, clears `step2` / `auditorVerification` / `ownerApproval`, and stor
 `needsCorrectionFrom` (status it was sent back from) and `correctionRequestedAt/By`
 (`requestCorrection` in `server/repositories/money-transfer-flows.ts`).
 
-Every MT write route that reads then writes runs its body in `getMoneyTransferRepository().runInTransaction` (all-or-nothing; one Firestore transaction when `DATA_BACKEND=firestore`).
+Every MT write route that reads then writes (favorites POST included) runs its body in `getMoneyTransferRepository().runInTransaction` (all-or-nothing; one Firestore transaction when `DATA_BACKEND=firestore`).
 
 ### Favorites
 ```
@@ -76,6 +76,11 @@ the body's user fields are ignored (BUG-052).
 ---
 
 ## Bill Payment (`/api/bill-payment`) — FLOW 3
+
+Every BP write route that reads then writes (all except favorites PUT / DELETE) runs its body in
+`getBillPaymentRepository().runInTransaction` (all-or-nothing; one Firestore transaction when
+`DATA_BACKEND=firestore`). Adding, updating or deleting a transaction recalculates the day's balance
+in the same unit.
 
 ### Transactions
 ```

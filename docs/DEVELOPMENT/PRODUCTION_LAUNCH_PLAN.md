@@ -1,6 +1,6 @@
 # Production Launch Plan — API server + Firestore
 
-**Status**: 🔄 In progress — D1–D6 decided (Owner, Nov 30, 2026). PR 1 merged (#184); PR 2 merged (#186); next: PR 3.
+**Status**: 🔄 In progress — D1–D6 decided (Owner, Nov 30, 2026). PR 1 merged (#184); PR 2 merged (#186); PR 3 in review; next: PR 4.
 **Created**: Nov 30, 2026, after release #181
 **Related**: [DEPLOYMENT.md](./DEPLOYMENT.md) · [CI_CD.md](./CI_CD.md) · [FIREBASE.md](../TECHNICAL/FIREBASE.md) · [server/repositories/README.md](../../server/repositories/README.md)
 
@@ -99,8 +99,25 @@ Two more problems become real once the server runs on the internet:
 - Queries use one field each (no composite indexes); sorting is in memory.
 - Tests: `moneyTransferRepository.contract.spec.ts` (26 cases × JSON + Firestore). It includes rollback, reads after writes in one unit, 5 concurrent read-then-write units with no lost update, and a round trip of the real `public/data` files. Smoke test of the built server on the emulator seeded with `public/data`: GET summaries / transactions / balances / previous return the same data as JSON, and POST without a token returns 401.
 
-### PR 3 — Bill Payment on Firestore
+### PR 3 — Bill Payment on Firestore — 🔄 in review (Dec 7, 2026)
 - Add `IBillPaymentRepository` from the JSON class and implement it on Firestore, with the same collection shape and transaction rules as MT.
+
+**As built** (details in `server/repositories/README.md` → "Units of work"):
+- `IBillPaymentRepository` (`types/bill-payment.ts`) covers every public method of the JSON class, plus `runInTransaction`. Audit and approval input are typed (`BillPaymentAuditInput`, `BillPaymentApprovalInput`) instead of `any`.
+- Collections: `bpTransactions/{id}`, `bpSummaries/{date}`, `bpBalances/{date}`, `bpFavorites/{id}`, same document shape as the JSON files. `getBillPaymentRepository()` returns `BillPaymentFirestoreRepository` when `DATA_BACKEND=firestore`; only Daily Sales still warns.
+- Shared rules moved to `bill-payment-flows.ts`: Step 1 / 2, audit, owner decision (send-back clears the same fields as before) and the balance recalculation. BP keeps its own behaviour where it differs from MT:
+  - adding / updating / deleting a transaction recalculates the day's balance, in the same unit
+  - `createDailySummary` returns the existing day instead of throwing
+  - `updateDailySummary` keeps `createdAt`
+  - no transaction validation in the repository (zod in the routes)
+- `seedBillPayment(db, data)` is there for the PR 5 seed script. Firestore lists transactions in `timestamp` order, which is the JSON file order of the real data.
+- 13 BP write routes run their body in `runInTransaction`, with the day-status check inside the unit: transactions ×5, opening balance, summaries init / step 1 / step 2 / audit / approve, favorites POST and `migrate-status`. Favorites PUT / DELETE are single calls. Request parsing stays before the unit.
+- MT favorites POST also reads (count in the tab), then writes, so it now uses `runInTransaction` too (keep MT and BP consistent).
+- `financeRoutesRequireAuth.spec.ts` now also checks that every read-then-write route of both services uses `runInTransaction`, with `assertDayStatus` after it.
+- Tests: `billPaymentRepository.contract.spec.ts` (26 cases × JSON + Firestore). It covers balance recalculation, both send-backs, rollback, reads after writes in one unit, 5 concurrent units with no lost update, and a round trip of the real `public/data` files.
+- `test:emulator` timeout raised to 60 s. On the emulator, the concurrent-unit tests (MT from PR 2 and BP) sometimes passed 5 s, because Firestore retries contended transactions with backoff. A timed-out test then kept writing into the next test.
+- MT JSON `addTransaction` now reads the clock once, so `createdAt === updatedAt`. This was a flaky PR 2 assertion.
+- Smoke test of the built server on the emulator, seeded with `public/data`: GET summaries / transactions / balances / previous / favorites return the same data as JSON, and POST without a token returns 401.
 
 ### PR 4 — Daily Sales + users/sidebar on Firestore; clean up
 - Move `sales-firestore.repository.ts` to `firebase-admin`.

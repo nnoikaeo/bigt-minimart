@@ -23,21 +23,23 @@ export default defineEventHandler(async (event) => {
       throw createError({ statusCode: 400, statusMessage: 'identifier is required' })
     }
 
-    const repo = getMoneyTransferRepository()
-    const tabItems = await repo.getFavoritesByTab(tab as 1 | 2 | 3 | 4 | 5)
-    const nextOrder = tabItems.length + 1
+    // One unit of work: the next order in the tab is read and the favorite added together
+    const created = await getMoneyTransferRepository().runInTransaction(async (repo) => {
+      const tabItems = await repo.getFavoritesByTab(tab as 1 | 2 | 3 | 4 | 5)
+      const nextOrder = tabItems.length + 1
 
-    const data: Omit<FavoriteTransfer, 'id' | 'createdAt'> = {
-      tab: tab as 1 | 2 | 3 | 4 | 5,
-      order: nextOrder,
-      name: body.name.trim(),
-      channel: body.channel,
-      identifier: body.identifier.trim(),
-      identifierType: body.identifierType,
-      bankName: body.bankName?.trim(),
-    }
+      const data: Omit<FavoriteTransfer, 'id' | 'createdAt'> = {
+        tab: tab as 1 | 2 | 3 | 4 | 5,
+        order: nextOrder,
+        name: body.name.trim(),
+        channel: body.channel,
+        identifier: body.identifier.trim(),
+        identifierType: body.identifierType,
+        bankName: body.bankName?.trim(),
+      }
 
-    const created = await repo.addFavorite(data)
+      return repo.addFavorite(data)
+    })
     return { success: true, data: created }
   } catch (error: any) {
     if (error.statusCode) throw error

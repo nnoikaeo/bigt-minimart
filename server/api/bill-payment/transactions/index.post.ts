@@ -26,25 +26,28 @@ const schema = z.object({
 export default defineEventHandler(async (event) => {
   const authUser = await requireServerRole(event, FINANCE_ROLES.manager)
   try {
-    await getBillPaymentRepository().init()
-
     const body = await readBody(event)
     const validated = schema.parse(body)
-    assertDayStatus('record', (await getBillPaymentRepository().getDailySummary(validated.date))?.workflowStatus)
 
-    const now = new Date().toISOString()
-    const txn = await getBillPaymentRepository().addTransaction({
-      ...validated,
-      status: validated.transactionType === 'owner_deposit' ? 'completed' : 'draft',
-      timestamp: validated.timestamp ?? now,
-      recordedAt: validated.recordedAt ?? now,
-      recordedBy: authUser.uid, // server-verified identity overrides client-supplied value
+    // One unit of work: the day-status check, transaction, balance and summary commit together
+    const txn = await getBillPaymentRepository().runInTransaction(async (repo) => {
+      assertDayStatus('record', (await repo.getDailySummary(validated.date))?.workflowStatus)
+
+      const now = new Date().toISOString()
+      const created = await repo.addTransaction({
+        ...validated,
+        status: validated.transactionType === 'owner_deposit' ? 'completed' : 'draft',
+        timestamp: validated.timestamp ?? now,
+        recordedAt: validated.recordedAt ?? now,
+        recordedBy: authUser.uid, // server-verified identity overrides client-supplied value
+      })
+
+      // First transaction of the day starts its summary (see balances/opening.post.ts)
+      if (!(await repo.getDailySummary(validated.date))) {
+        await repo.createDailySummary(validated.date)
+      }
+      return created
     })
-
-    // First transaction of the day starts its summary (see balances/opening.post.ts)
-    if (!(await getBillPaymentRepository().getDailySummary(validated.date))) {
-      await getBillPaymentRepository().createDailySummary(validated.date)
-    }
 
     setResponseStatus(event, 201)
     return { success: true, data: txn }

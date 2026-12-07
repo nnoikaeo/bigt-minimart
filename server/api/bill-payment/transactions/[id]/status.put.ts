@@ -15,23 +15,24 @@ const schema = z.object({
 export default defineEventHandler(async (event) => {
   await requireServerRole(event, FINANCE_ROLES.manager)
   try {
-    await getBillPaymentRepository().init()
-
     const id = event.context.params?.id
     if (!id) throw createError({ statusCode: 400, message: 'Transaction ID required' })
 
     const body = await readBody(event)
     const { status, statusNote } = schema.parse(body)
 
-    const existing = await getBillPaymentRepository().getTransaction(id)
-    assertDayStatus('record', (await getBillPaymentRepository().getDailySummary(existing.date))?.workflowStatus)
+    // One unit of work: the day-status check, status change and balance recalculation commit together
+    return await getBillPaymentRepository().runInTransaction(async (repo) => {
+      const existing = await repo.getTransaction(id)
+      assertDayStatus('record', (await repo.getDailySummary(existing.date))?.workflowStatus)
 
-    const updated = await getBillPaymentRepository().updateTransaction(id, {
-      status,
-      statusNote: statusNote ?? undefined,
+      const updated = await repo.updateTransaction(id, {
+        status,
+        statusNote: statusNote ?? undefined,
+      })
+
+      return { success: true, data: updated }
     })
-
-    return { success: true, data: updated }
   } catch (error: any) {
     if (error instanceof z.ZodError) {
       throw createError({ statusCode: 400, message: 'Invalid input', data: error.issues })

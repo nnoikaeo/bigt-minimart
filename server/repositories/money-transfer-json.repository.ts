@@ -248,12 +248,13 @@ export class MoneyTransferJsonRepository implements IMoneyTransferRepository {
     // Generate unique ID
     const id = newTransactionId()
 
-    // Create new transaction with timestamps
+    // Create new transaction with timestamps (one clock read: createdAt === updatedAt)
+    const now = new Date().toISOString()
     const newTransaction: MoneyTransferTransaction = {
       ...transaction,
       id,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
+      createdAt: now,
+      updatedAt: now,
     }
 
     // Validate

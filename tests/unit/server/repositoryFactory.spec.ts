@@ -10,6 +10,7 @@ import { SettingsFirestoreRepository } from '~/server/repositories/settings-fire
 import { moneyTransferJsonRepository } from '~/server/repositories/money-transfer-json.repository'
 import { MoneyTransferFirestoreRepository } from '~/server/repositories/money-transfer-firestore.repository'
 import { billPaymentJsonRepository } from '~/server/repositories/bill-payment-json.repository'
+import { BillPaymentFirestoreRepository } from '~/server/repositories/bill-payment-firestore.repository'
 import { salesJsonRepository } from '~/server/repositories/sales-json.repository'
 import {
   getAccessControlRepository,
@@ -67,20 +68,21 @@ describe('getters', () => {
     expect(getSettingsRepository()).toBe(getSettingsRepository())
   })
 
-  it('firestore: Access Control + Settings + MT on Firestore; Admin SDK still loaded lazily', () => {
+  it('firestore: Access Control + Settings + MT + BP on Firestore; Admin SDK still loaded lazily', () => {
     vi.stubEnv('DATA_BACKEND', 'firestore')
     expect(getAccessControlRepository()).toBeInstanceOf(AccessControlFirestoreRepository)
     expect(getSettingsRepository()).toBeInstanceOf(SettingsFirestoreRepository)
     expect(getMoneyTransferRepository()).toBeInstanceOf(MoneyTransferFirestoreRepository)
+    expect(getBillPaymentRepository()).toBeInstanceOf(BillPaymentFirestoreRepository)
+    expect(getBillPaymentRepository()).toBe(getBillPaymentRepository())
     expect(adminLoaded).not.toHaveBeenCalled()
   })
 
-  it('firestore: BP / sales stay on JSON until their PR, with one warning each', () => {
+  it('firestore: sales stays on JSON until PR 4, with one warning', () => {
     vi.stubEnv('DATA_BACKEND', 'firestore')
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    expect(getBillPaymentRepository()).toBe(billPaymentJsonRepository)
-    expect(getBillPaymentRepository()).toBe(billPaymentJsonRepository)
     expect(getSalesRepository()).toBe(salesJsonRepository)
-    expect(warn).toHaveBeenCalledTimes(2)
+    expect(getSalesRepository()).toBe(salesJsonRepository)
+    expect(warn).toHaveBeenCalledTimes(1)
   })
 })
