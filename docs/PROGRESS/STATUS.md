@@ -1,10 +1,10 @@
 # Project Status Dashboard
 
-**Last Updated**: Dec 7, 2026
+**Last Updated**: Dec 8, 2026
 **Updated By**: Claude Code
-**Current Branch**: develop (latest merge: PR #186; main: code at release #181, Nov 30, 2026)
+**Current Branch**: develop (latest merge: PR #188; main: code at release #181, Nov 30, 2026)
 **Current Phase**: Testing — Service Harmonization (Manual Test → Bug Fix → E2E)
-**Next Up**: production has no API server — plan in `docs/DEVELOPMENT/PRODUCTION_LAUNCH_PLAN.md` (D1–D6 decided; PR 1 merged #184, PR 2 merged #186 — next PR 3: Bill Payment on Firestore); BUG-059 (owner Manager-side work on the page — needs Owner decision) + BUG-060 (BP decimal bill amount — decided); SHARED-1~2 manual test; then history summary columns (MT + BP, see "Planned" below); then PR 2 — borrow/repay sales cash (spec: `docs/REQUIREMENTS/DRAFT_QUEUE_AND_CASH_LOAN.md`)
+**Next Up**: production has no API server — plan in `docs/DEVELOPMENT/PRODUCTION_LAUNCH_PLAN.md` (D1–D6 decided; PR 1 merged #184, PR 2 merged #186, PR 3 merged #188 — next PR 4: Daily Sales + users/sidebar on Firestore); open PRs: #190 BUG-061 fix (favorite order, waiting for manual test), #189 BP test data; BUG-059 (owner Manager-side work on the page — needs Owner decision) + BUG-060 (BP decimal bill amount — decided); SHARED-1~2 manual test; then history summary columns (MT + BP, see "Planned" below); then PR 2 — borrow/repay sales cash (spec: `docs/REQUIREMENTS/DRAFT_QUEUE_AND_CASH_LOAN.md`)
 
 ---
 
@@ -281,6 +281,14 @@ Timeline Status: Money Transfer feature fully shipped ✓
    │   (Firestore: FirestoreUnitOfWork in one transaction; JSON: one unit at a time + rollback on error)
    ├─ Shared rules in server/repositories/money-transfer-flows.ts (both repos)
    └─ Contract tests: npm run test:emulator 96 passed (Access Control 44 + MT 52)
+
+🗄️ Bill Payment on Firestore + atomic write routes — launch plan PR 3 (PR #188, merged Dec 8 — ✅ Owner manual test on JSON Dec 7: full day 04/04/2569 by role, both send-backs, carry-over)
+   ├─ IBillPaymentRepository (types/bill-payment.ts) + BillPaymentFirestoreRepository: bpTransactions, bpSummaries/{date}, bpBalances/{date}, bpFavorites
+   ├─ Shared rules in server/repositories/bill-payment-flows.ts (Step 1/2, audit, owner decision, balance recalculation)
+   ├─ 13 BP write routes + MT favorites POST run in runInTransaction; guard test checks it for both services
+   ├─ test:emulator timeout 60 s (contended units retry with backoff); MT JSON addTransaction reads the clock once (flaky test)
+   ├─ Contract tests: npm run test:emulator 148 passed (Access Control 44 + MT 52 + BP 52); built-server smoke test on the emulator
+   └─ Found BUG-061 (favorite order, Low, existed since PR #133) → fix in PR #190
 ```
 
 ### Week 9 (Mar 23-25): Layout Consistency & Polish
@@ -390,16 +398,16 @@ Components (50 total):
 | Pages | 26 (16 functional, 10 placeholders) | ✅ |
 | Components | 50 | ✅ |
 | API routes | 72 | ✅ |
-| PRs merged (latest) | #186 | ✅ |
+| PRs merged (latest) | #188 | ✅ |
 | TypeScript errors (`nuxt typecheck`) | 0 | ✅ |
-| Unit/Integration tests (`vitest run`) | 590 passed + 48 skipped (38 files; skipped = Firestore contract halves, run with `npm run test:emulator`: 96 passed) | ✅ |
+| Unit/Integration tests (`vitest run`) | 645 passed + 74 skipped (39 files; skipped = Firestore contract halves, run with `npm run test:emulator`: 148 passed) | ✅ |
 | Production build (`nuxt build`) | Success | ✅ |
 | Money Transfer workflow | 9/9 statuses (unified) | ✅ |
 | Bill Payment workflow | Phase 1-6 Complete (27 Tasks) | ✅ |
-| Service Harmonization Testing | 8/17 tasks done (MT-1~4, BP-1~4); open bugs BUG-059 (Medium, owner Manager-side UI), BUG-060 (Medium, BP decimal amount); BUG-037 + BUG-052 + BUG-058 ✅ closed Nov 30 | 🔄 |
+| Service Harmonization Testing | 8/17 tasks done (MT-1~4, BP-1~4); open bugs BUG-059 (Medium, owner Manager-side UI), BUG-060 (Medium, BP decimal amount), BUG-061 (Low, favorite order — fix in PR #190); PR 3 regression test on JSON ✅ Dec 7; BUG-037 + BUG-052 + BUG-058 ✅ closed Nov 30 | 🔄 |
 | Design System components | 15 ui + 4 layout + 8 shared | ✅ |
 | Mobile responsive | Yes | ✅ |
-| CI (PR Check / Staging / Production) | PR Check + Staging passing (Nov 30, 2026, PR #186); Production deploy passed Nov 30, 2026 (release #181, Hosting only — API not deployed, see Tech debt) | ⚠️ |
+| CI (PR Check / Staging / Production) | PR Check + Staging passing (Dec 8, 2026, PR #188); Production deploy passed Nov 30, 2026 (release #181, Hosting only — API not deployed, see Tech debt) | ⚠️ |
 
 ---
 
@@ -442,7 +450,7 @@ Components (50 total):
    ├─ GitHub warns that Node.js 20 in the workflows is deprecated
    ├─ GET routes of MT + BP do not require login yet (write routes check login + role + day status since PR #179)
    ├─ PR Check workflow doesn't run `npm test`
-   ├─ Firestore migration: Access Control + Settings (PR #184) + Money Transfer (PR #186) done, not used until DATA_BACKEND=firestore; BP / Sales still JSON only
+   ├─ Firestore migration: Access Control + Settings (PR #184) + Money Transfer (PR #186) + Bill Payment (PR #188) done, not used until DATA_BACKEND=firestore; Sales still JSON only
    ├─ 🔴 Production has no API server (checked Nov 30, 2026 after release #181): CI deploys Hosting only
    │   (FirebaseExtended/action-hosting-deploy), and the `nuxtServer` function that firebase.json rewrites
    │   every path to does not exist — only the prerendered `/` loads; `/login`, finance pages and every `/api/*`
