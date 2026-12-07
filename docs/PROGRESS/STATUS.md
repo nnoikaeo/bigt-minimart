@@ -2,9 +2,9 @@
 
 **Last Updated**: Dec 8, 2026
 **Updated By**: Claude Code
-**Current Branch**: develop (latest merge: PR #188; main: code at release #181, Nov 30, 2026)
+**Current Branch**: develop (latest merge: PR #191; main: code at release #181, Nov 30, 2026)
 **Current Phase**: Testing — Service Harmonization (Manual Test → Bug Fix → E2E)
-**Next Up**: production has no API server — plan in `docs/DEVELOPMENT/PRODUCTION_LAUNCH_PLAN.md` (D1–D6 decided; PR 1 merged #184, PR 2 merged #186, PR 3 merged #188 — next PR 4: Daily Sales + users/sidebar on Firestore); open PRs: #190 BUG-061 fix (favorite order, waiting for manual test), #189 BP test data; BUG-059 (owner Manager-side work on the page — needs Owner decision) + BUG-060 (BP decimal bill amount — decided); SHARED-1~2 manual test; then history summary columns (MT + BP, see "Planned" below); then PR 2 — borrow/repay sales cash (spec: `docs/REQUIREMENTS/DRAFT_QUEUE_AND_CASH_LOAN.md`)
+**Next Up**: production has no API server — plan in `docs/DEVELOPMENT/PRODUCTION_LAUNCH_PLAN.md` (D1–D6 decided; PR 1 merged #184, PR 2 merged #186, PR 3 merged #188 — next PR 4: Daily Sales + users/sidebar on Firestore); BUG-061 manual test (favorite order — fix merged #190, 3 checks in TESTING_PLAN); BUG-059 (owner Manager-side work on the page — needs Owner decision) + BUG-060 (BP decimal bill amount — decided); SHARED-1~2 manual test; then history summary columns (MT + BP, see "Planned" below); then PR 2 — borrow/repay sales cash (spec: `docs/REQUIREMENTS/DRAFT_QUEUE_AND_CASH_LOAN.md`)
 
 ---
 
@@ -288,7 +288,8 @@ Timeline Status: Money Transfer feature fully shipped ✓
    ├─ 13 BP write routes + MT favorites POST run in runInTransaction; guard test checks it for both services
    ├─ test:emulator timeout 60 s (contended units retry with backoff); MT JSON addTransaction reads the clock once (flaky test)
    ├─ Contract tests: npm run test:emulator 148 passed (Access Control 44 + MT 52 + BP 52); built-server smoke test on the emulator
-   └─ Found BUG-061 (favorite order, Low, existed since PR #133) → fix in PR #190
+   ├─ Found BUG-061 (favorite order, Low, existed since PR #133) → fixed in PR #190 (merged Dec 8, waiting for manual test)
+   └─ Test data 04–05/04/2569 committed separately (PR #189)
 ```
 
 ### Week 9 (Mar 23-25): Layout Consistency & Polish
@@ -398,16 +399,16 @@ Components (50 total):
 | Pages | 26 (16 functional, 10 placeholders) | ✅ |
 | Components | 50 | ✅ |
 | API routes | 72 | ✅ |
-| PRs merged (latest) | #188 | ✅ |
+| PRs merged (latest) | #191 | ✅ |
 | TypeScript errors (`nuxt typecheck`) | 0 | ✅ |
-| Unit/Integration tests (`vitest run`) | 645 passed + 74 skipped (39 files; skipped = Firestore contract halves, run with `npm run test:emulator`: 148 passed) | ✅ |
+| Unit/Integration tests (`vitest run`) | 650 passed + 74 skipped (40 files; skipped = Firestore contract halves, run with `npm run test:emulator`: 148 passed) | ✅ |
 | Production build (`nuxt build`) | Success | ✅ |
 | Money Transfer workflow | 9/9 statuses (unified) | ✅ |
 | Bill Payment workflow | Phase 1-6 Complete (27 Tasks) | ✅ |
-| Service Harmonization Testing | 8/17 tasks done (MT-1~4, BP-1~4); open bugs BUG-059 (Medium, owner Manager-side UI), BUG-060 (Medium, BP decimal amount), BUG-061 (Low, favorite order — fix in PR #190); PR 3 regression test on JSON ✅ Dec 7; BUG-037 + BUG-052 + BUG-058 ✅ closed Nov 30 | 🔄 |
+| Service Harmonization Testing | 8/17 tasks done (MT-1~4, BP-1~4); open bugs BUG-059 (Medium, owner Manager-side UI), BUG-060 (Medium, BP decimal amount), BUG-061 (Low, favorite order — fixed in PR #190, waiting for manual test); PR 3 regression test on JSON ✅ Dec 7; BUG-037 + BUG-052 + BUG-058 ✅ closed Nov 30 | 🔄 |
 | Design System components | 15 ui + 4 layout + 8 shared | ✅ |
 | Mobile responsive | Yes | ✅ |
-| CI (PR Check / Staging / Production) | PR Check + Staging passing (Dec 8, 2026, PR #188); Production deploy passed Nov 30, 2026 (release #181, Hosting only — API not deployed, see Tech debt) | ⚠️ |
+| CI (PR Check / Staging / Production) | PR Check + Staging passing (Dec 8, 2026, PRs #188–#191); Production deploy passed Nov 30, 2026 (release #181, Hosting only — API not deployed, see Tech debt) | ⚠️ |
 
 ---
 
