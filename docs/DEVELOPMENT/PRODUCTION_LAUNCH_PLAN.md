@@ -1,6 +1,6 @@
 # Production Launch Plan — API server + Firestore
 
-**Status**: 🔄 In progress — D1–D6 decided (Owner, Nov 30, 2026). PR 1 merged (#184); PR 2 in review; next: PR 3.
+**Status**: 🔄 In progress — D1–D6 decided (Owner, Nov 30, 2026). PR 1 merged (#184); PR 2 merged (#186); next: PR 3.
 **Created**: Nov 30, 2026, after release #181
 **Related**: [DEPLOYMENT.md](./DEPLOYMENT.md) · [CI_CD.md](./CI_CD.md) · [FIREBASE.md](../TECHNICAL/FIREBASE.md) · [server/repositories/README.md](../../server/repositories/README.md)
 
@@ -82,7 +82,7 @@ Two more problems become real once the server runs on the internet:
 - The Access Control JSON repo now imports `firebase-admin` lazily, so routes that load the factory work without a service account.
 - Contract tests: `tests/unit/server/accessControlRepository.contract.spec.ts`. `npm test` runs the JSON half. `npm run test:emulator` runs both halves (22 + 22). `tests/unit/server/repositoryFactory.spec.ts` covers the getters.
 
-### PR 2 — Money Transfer on Firestore — 🔄 in review (Nov 30, 2026)
+### PR 2 — Money Transfer on Firestore — ✅ merged #186 (Nov 30, 2026)
 - Rewrite `money-transfer-firestore.repository.ts` on `firebase-admin` to match today's JSON repository.
   - It covers the draft queue, Step 1 / 2, audit, approval and `requestCorrection` (`FieldValue.delete()` for the cleared fields).
   - Add the missing methods to `IMoneyTransferRepository`.
