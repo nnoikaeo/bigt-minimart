@@ -1,4 +1,5 @@
 import { getSalesRepository } from '~/server/utils/repositories'
+import { getSaleOr404 } from '~/server/utils/sales'
 
 /**
  * DELETE /api/daily-sales/[id]
@@ -28,23 +29,12 @@ export default defineEventHandler(async (event) => {
     const userId = user?.uid || 'dev-user'
     console.log('[DELETE /api/daily-sales/[id]] Using user ID:', userId)
 
-    // Initialize repository
-    await getSalesRepository().init()
-
-    // Get existing entry to verify it exists
-    const existingEntry = await getSalesRepository().getById(id)
-
-    if (!existingEntry) {
-      throw createError({
-        statusCode: 404,
-        message: 'Sales entry not found',
-      })
-    }
-
-    console.log('[DELETE /api/daily-sales/[id]] Deleting entry:', id)
-
-    // Delete via repository
-    await getSalesRepository().delete(id)
+    // Check + delete as one unit
+    await getSalesRepository().runInTransaction(async (repo) => {
+      await getSaleOr404(repo, id)
+      console.log('[DELETE /api/daily-sales/[id]] Deleting entry:', id)
+      await repo.delete(id)
+    })
 
     return {
       success: true,

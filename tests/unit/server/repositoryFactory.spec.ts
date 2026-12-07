@@ -12,6 +12,7 @@ import { MoneyTransferFirestoreRepository } from '~/server/repositories/money-tr
 import { billPaymentJsonRepository } from '~/server/repositories/bill-payment-json.repository'
 import { BillPaymentFirestoreRepository } from '~/server/repositories/bill-payment-firestore.repository'
 import { salesJsonRepository } from '~/server/repositories/sales-json.repository'
+import { SalesFirestoreRepository } from '~/server/repositories/sales-firestore.repository'
 import {
   getAccessControlRepository,
   getBillPaymentRepository,
@@ -68,21 +69,15 @@ describe('getters', () => {
     expect(getSettingsRepository()).toBe(getSettingsRepository())
   })
 
-  it('firestore: Access Control + Settings + MT + BP on Firestore; Admin SDK still loaded lazily', () => {
+  it('firestore: every domain on Firestore; Admin SDK still loaded lazily', () => {
     vi.stubEnv('DATA_BACKEND', 'firestore')
     expect(getAccessControlRepository()).toBeInstanceOf(AccessControlFirestoreRepository)
     expect(getSettingsRepository()).toBeInstanceOf(SettingsFirestoreRepository)
     expect(getMoneyTransferRepository()).toBeInstanceOf(MoneyTransferFirestoreRepository)
     expect(getBillPaymentRepository()).toBeInstanceOf(BillPaymentFirestoreRepository)
     expect(getBillPaymentRepository()).toBe(getBillPaymentRepository())
+    expect(getSalesRepository()).toBeInstanceOf(SalesFirestoreRepository)
+    expect(getSalesRepository()).toBe(getSalesRepository())
     expect(adminLoaded).not.toHaveBeenCalled()
-  })
-
-  it('firestore: sales stays on JSON until PR 4, with one warning', () => {
-    vi.stubEnv('DATA_BACKEND', 'firestore')
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    expect(getSalesRepository()).toBe(salesJsonRepository)
-    expect(getSalesRepository()).toBe(salesJsonRepository)
-    expect(warn).toHaveBeenCalledTimes(1)
   })
 })

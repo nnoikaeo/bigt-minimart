@@ -64,7 +64,7 @@ cp .env.example .env    # ใส่ค่า Firebase client config
 ├── server/
 │   ├── api/          # Nitro API routes
 │   ├── repositories/ # JSON / Firestore data access
-│   └── utils/        # firebase-admin, serverAuth, user-service
+│   └── utils/        # firebase-admin, serverAuth, repositories (DATA_BACKEND factory)
 ├── types/            # TypeScript definitions
 ├── public/data/      # JSON data store (dev)
 ├── tests/            # unit/ + integration/ (Vitest)

@@ -1,253 +1,107 @@
 /**
- * Firestore Repository Implementation
- * ⏳ Used in production (Phase 2+)
- * 🔥 Uses Firebase Firestore for data storage
- * 🔄 Drop-in replacement for SalesJsonRepository
- * 
- * To migrate from JSON to Firestore:
- * 1. Create SalesFirestoreRepository
- * 2. Change import in stores/sales.ts (1 line change)
- * 3. Keep everything else the same!
+ * Firestore implementation of ISalesRepository (firebase-admin — DATA_BACKEND=firestore).
+ *
+ * Collection: dailySales/{id} — DailySalesEntry, same document shape as daily-sales.json
+ * (ISO date strings, no Timestamps).
+ *
+ * Every call runs inside a Firestore transaction through FirestoreUnitOfWork. A route that reads
+ * then writes (approve, edit, delete) wraps its body in runInTransaction, so the status check and
+ * the write commit together, and Firestore retries the body when another request changed the entry.
+ * The rules come from sales-flows.ts, which the JSON repository uses too.
+ *
+ * Queries use one field each (no composite index needed); lists are in submittedAt order, which
+ * is the JSON file order.
  */
+import type { Firestore } from 'firebase-admin/firestore'
+import type { DailySalesEntry, ISalesRepository } from '~/types/repositories'
+import { resolveFirestore, type FirestoreSource } from './firestore-source'
+import { runUnitOfWork, toPlainData, type FirestoreUnitOfWork } from './firestore-unit-of-work'
+import { bySubmittedAt, newSale, saleNotFound, updatedSale, type NewDailySalesInput } from './sales-flows'
 
-import {
-  collection,
-  query,
-  where,
-  getDocs,
-  getDoc,
-  addDoc,
-  updateDoc,
-  deleteDoc,
-  doc,
-  Timestamp,
-  type Firestore,
-} from 'firebase/firestore'
-import type { ISalesRepository, DailySalesEntry } from '~/types/repositories'
+export const SALES_COLLECTION = 'dailySales'
 
-/**
- * Firestore Repository for Daily Sales
- * - Reads/writes data from/to Firestore
- * - Same interface as SalesJsonRepository
- * - Perfect for production with scaling needs
- */
 export class SalesFirestoreRepository implements ISalesRepository {
-  private db: Firestore
-  private collectionName = 'daily_sales'
+  /** @param uow set only on the repository handed to a runInTransaction callback */
+  constructor(private source: FirestoreSource, private uow?: FirestoreUnitOfWork) {}
 
-  constructor(db: Firestore) {
-    this.db = db
+  /** Run in the current unit of work, or in a new Firestore transaction */
+  private async run<T>(fn: (uow: FirestoreUnitOfWork) => Promise<T>): Promise<T> {
+    if (this.uow) return fn(this.uow)
+    const db: Firestore = await resolveFirestore(this.source)
+    return runUnitOfWork(db, fn)
   }
 
-  /**
-   * Initialize repository
-   * In Firestore, this just validates connection
-   */
-  async init(): Promise<void> {
-    try {
-      // Test connection by getting one document
-      const q = query(collection(this.db, this.collectionName))
-      await getDocs(q)
-      console.log('✅ Firestore connection verified')
-    } catch (error) {
-      console.error('❌ Firestore connection failed:', error)
-      throw new Error('Failed to connect to Firestore')
-    }
+  async runInTransaction<T>(fn: (repo: ISalesRepository) => Promise<T>): Promise<T> {
+    return this.run(uow => fn(new SalesFirestoreRepository(this.source, uow)))
   }
 
-  /**
-   * READ: Fetch sales with date range filter
-   * @param startDate ISO format: YYYY-MM-DD
-   * @param endDate ISO format: YYYY-MM-DD
-   */
+  /** Nothing to load — kept for the interface (the JSON repository reads its file here) */
+  async init(): Promise<void> {}
+
   async fetch(startDate: string, endDate: string): Promise<DailySalesEntry[]> {
-    const start = new Date(startDate + 'T00:00:00')
-    const end = new Date(endDate + 'T23:59:59')
-
-    const q = query(
-      collection(this.db, this.collectionName),
-      where('date', '>=', start),
-      where('date', '<=', end)
-    )
-
-    const snapshot = await getDocs(q)
-    return snapshot.docs.map(doc => ({
-      id: doc.id,
-      ...doc.data(),
-      submittedAt: (doc.data().submittedAt as Timestamp).toDate(),
-      auditedAt: doc.data().auditedAt ? (doc.data().auditedAt as Timestamp).toDate() : undefined,
-      approvedAt: doc.data().approvedAt ? (doc.data().approvedAt as Timestamp).toDate() : undefined,
-    })) as DailySalesEntry[]
+    const list = await this.run(uow => uow.query<DailySalesEntry>(SALES_COLLECTION, [
+      ['date', '>=', startDate],
+      ['date', '<=', endDate],
+    ]))
+    return list.sort(bySubmittedAt)
   }
 
-  /**
-   * READ: Get single record by ID
-   */
   async getById(id: string): Promise<DailySalesEntry> {
-    const docRef = doc(this.db, this.collectionName, id)
-    const snapshot = await getDoc(docRef)
-
-    if (!snapshot.exists()) {
-      throw new Error(`Sale with ID ${id} not found`)
-    }
-
-    return {
-      id: snapshot.id,
-      ...snapshot.data(),
-      submittedAt: (snapshot.data().submittedAt as Timestamp).toDate(),
-      auditedAt: snapshot.data().auditedAt
-        ? (snapshot.data().auditedAt as Timestamp).toDate()
-        : undefined,
-      approvedAt: snapshot.data().approvedAt
-        ? (snapshot.data().approvedAt as Timestamp).toDate()
-        : undefined,
-    } as DailySalesEntry
+    const sale = await this.run(uow => uow.get<DailySalesEntry>(SALES_COLLECTION, id))
+    if (!sale) throw saleNotFound(id)
+    return sale
   }
 
-  /**
-   * READ: Get all records (use with caution in production!)
-   */
   async getAll(): Promise<DailySalesEntry[]> {
-    const q = query(collection(this.db, this.collectionName))
-    const snapshot = await getDocs(q)
-
-    return snapshot.docs.map(doc => ({
-      id: doc.id,
-      ...doc.data(),
-      submittedAt: (doc.data().submittedAt as Timestamp).toDate(),
-      auditedAt: doc.data().auditedAt ? (doc.data().auditedAt as Timestamp).toDate() : undefined,
-      approvedAt: doc.data().approvedAt ? (doc.data().approvedAt as Timestamp).toDate() : undefined,
-    })) as DailySalesEntry[]
+    const list = await this.run(uow => uow.query<DailySalesEntry>(SALES_COLLECTION))
+    return list.sort(bySubmittedAt)
   }
 
-  /**
-   * READ: Filter by status
-   */
   async getByStatus(status: 'pending' | 'approved'): Promise<DailySalesEntry[]> {
-    const q = query(
-      collection(this.db, this.collectionName),
-      where('status', '==', status)
-    )
-
-    const snapshot = await getDocs(q)
-    return snapshot.docs.map(doc => ({
-      id: doc.id,
-      ...doc.data(),
-      submittedAt: (doc.data().submittedAt as Timestamp).toDate(),
-      auditedAt: doc.data().auditedAt ? (doc.data().auditedAt as Timestamp).toDate() : undefined,
-      approvedAt: doc.data().approvedAt ? (doc.data().approvedAt as Timestamp).toDate() : undefined,
-    })) as DailySalesEntry[]
+    const list = await this.run(uow => uow.query<DailySalesEntry>(SALES_COLLECTION, [['status', '==', status]]))
+    return list.sort(bySubmittedAt)
   }
 
-  /**
-   * READ: Count total records
-   */
   async count(): Promise<number> {
-    const q = query(collection(this.db, this.collectionName))
-    const snapshot = await getDocs(q)
-    return snapshot.size
+    return (await this.getAll()).length
   }
 
-  /**
-   * WRITE: Add new sales record
-   * - Generates ID on Firestore side
-   * - Sets submittedAt timestamp
-   * - Saves to Firestore
-   */
-  async add(sale: Omit<DailySalesEntry, 'id' | 'submittedAt'>): Promise<DailySalesEntry> {
-    // Prepare data for Firestore
-    const docData = {
-      ...sale,
-      date: new Date(sale.date),
-      submittedAt: Timestamp.now(),
-    }
-
-    // Validate data
-    this.validateSale({ ...docData, id: '', date: sale.date } as unknown as DailySalesEntry)
-
-    // Add to Firestore
-    const docRef = await addDoc(collection(this.db, this.collectionName), docData)
-
-    console.log(`✅ Added sale: ${docRef.id}`)
-
-    return {
-      id: docRef.id,
-      ...sale,
-      submittedAt: new Date() as unknown as DailySalesEntry['submittedAt'],
-    } as DailySalesEntry
+  async add(sale: NewDailySalesInput): Promise<DailySalesEntry> {
+    const entry = newSale(sale)
+    await this.run(async (uow) => {
+      uow.set(SALES_COLLECTION, entry.id, entry)
+    })
+    return toPlainData(entry)
   }
 
-  /**
-   * WRITE: Update existing record
-   */
   async update(id: string, updates: Partial<DailySalesEntry>): Promise<DailySalesEntry> {
-    // Remove id from updates if present
-    const { id: _, ...cleanUpdates } = updates
-
-    // Convert dates to Timestamps if present
-    const firestoreUpdates: any = { ...cleanUpdates }
-    if (cleanUpdates.submittedAt) {
-      firestoreUpdates.submittedAt = Timestamp.fromDate(new Date(cleanUpdates.submittedAt))
-    }
-    if (cleanUpdates.auditedAt) {
-      firestoreUpdates.auditedAt = Timestamp.fromDate(new Date(cleanUpdates.auditedAt))
-    }
-    if (cleanUpdates.date) {
-      firestoreUpdates.date = new Date(cleanUpdates.date)
-    }
-
-    const docRef = doc(this.db, this.collectionName, id)
-    await updateDoc(docRef, firestoreUpdates)
-
-    // Fetch and return updated entry
-    const docSnap = await getDoc(docRef)
-    if (!docSnap.exists()) {
-      throw new Error(`Sale with ID ${id} not found after update`)
-    }
-
-    console.log(`✅ Updated sale: ${id}`)
-    return {
-      id: docSnap.id,
-      ...docSnap.data(),
-      submittedAt: (docSnap.data().submittedAt as Timestamp).toDate(),
-      auditedAt: docSnap.data().auditedAt ? (docSnap.data().auditedAt as Timestamp).toDate() : undefined,
-    } as DailySalesEntry
+    return this.run(async (uow) => {
+      const existing = await uow.get<DailySalesEntry>(SALES_COLLECTION, id)
+      if (!existing) throw saleNotFound(id)
+      const entry = updatedSale(existing, updates)
+      // whole document is replaced: a field set to undefined is removed, as in the JSON file
+      uow.set(SALES_COLLECTION, id, entry)
+      return toPlainData(entry)
+    })
   }
 
-  /**
-   * WRITE: Delete record
-   */
   async delete(id: string): Promise<void> {
-    const docRef = doc(this.db, this.collectionName, id)
-    await deleteDoc(docRef)
-
-    console.log(`✅ Deleted sale: ${id}`)
-  }
-
-  /**
-   * Validate sale data
-   * Throws error if data is invalid
-   */
-  private validateSale(sale: DailySalesEntry): void {
-    if (!sale.date) throw new Error('Date is required')
-    if (!sale.cashierId) throw new Error('Cashier ID is required')
-    if (!sale.cashierName) throw new Error('Cashier name is required')
-    if (!sale.posData) throw new Error('posData is required')
-
-    const total = sale.posData.cash + sale.posData.qr + 
-                  sale.posData.bank + sale.posData.government
-
-    if (total < 0) throw new Error('Total sales cannot be negative')
-    if (sale.cashReconciliation && sale.cashReconciliation.actualAmount < 0) {
-      throw new Error('Actual cash cannot be negative')
-    }
+    await this.run(async (uow) => {
+      const existing = await uow.get<DailySalesEntry>(SALES_COLLECTION, id)
+      if (!existing) throw saleNotFound(id)
+      uow.delete(SALES_COLLECTION, id)
+    })
   }
 }
 
-/**
- * Factory function to create repository instance
- * Usage: const repo = createSalesFirestoreRepository(db)
- */
-export function createSalesFirestoreRepository(db: Firestore): SalesFirestoreRepository {
-  return new SalesFirestoreRepository(db)
+/** Write daily-sales.json entries into Firestore (contract tests; PR 5 seed script) */
+export async function seedSales(db: Firestore, entries: DailySalesEntry[]): Promise<void> {
+  // a batch takes at most 500 writes
+  for (let i = 0; i < entries.length; i += 400) {
+    const batch = db.batch()
+    for (const entry of entries.slice(i, i + 400)) {
+      batch.set(db.collection(SALES_COLLECTION).doc(entry.id), toPlainData(entry))
+    }
+    await batch.commit()
+  }
 }

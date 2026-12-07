@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { getSalesRepository } from '~/server/utils/repositories'
+import { getSaleOr404 } from '~/server/utils/sales'
 import type { DailySalesEntry } from '~/types/repositories'
 
 /**
@@ -67,98 +68,89 @@ export default defineEventHandler(async (event) => {
     const userId = user?.uid || 'dev-user'
     console.log('[PUT /api/daily-sales/[id]] Using user ID:', userId)
 
-    // Initialize repository
-    await getSalesRepository().init()
-
     const body = await readBody(event)
     console.log('[PUT /api/daily-sales/[id]] Request body:', body)
     
     const validatedData = updateDailySalesSchema.parse(body)
 
-    // Get existing entry to verify it exists
-    const existingEntry = await getSalesRepository().getById(id)
+    // Read, check and update as one unit
+    const updatedEntry = await getSalesRepository().runInTransaction(async (repo) => {
+      const existingEntry = await getSaleOr404(repo, id)
 
-    if (!existingEntry) {
-      throw createError({
-        statusCode: 404,
-        message: 'Sales entry not found',
-      })
-    }
-
-    // Prevent editing approved entries
-    if (existingEntry.status === 'approved') {
-      throw createError({
-        statusCode: 400,
-        message: 'Cannot edit approved entries',
-      })
-    }
-
-    console.log('[PUT /api/daily-sales/[id]] Updating entry:', id)
-
-    // Build partial update object
-    const updateData: Partial<DailySalesEntry> = {}
-    
-    // Copy defined properties
-    if (validatedData.date !== undefined) updateData.date = validatedData.date
-    if (validatedData.cashierId !== undefined) updateData.cashierId = validatedData.cashierId
-    if (validatedData.cashierName !== undefined) updateData.cashierName = validatedData.cashierName
-    if (validatedData.expectedCash !== undefined) updateData.expectedCash = validatedData.expectedCash
-    if (validatedData.expectedQR !== undefined) updateData.expectedQR = validatedData.expectedQR
-    if (validatedData.expectedBank !== undefined) updateData.expectedBank = validatedData.expectedBank
-    if (validatedData.expectedGovernment !== undefined) updateData.expectedGovernment = validatedData.expectedGovernment
-    if (validatedData.status !== undefined) updateData.status = validatedData.status
-    if (validatedData.submittedBy !== undefined) updateData.submittedBy = validatedData.submittedBy
-    
-    // Handle posData with defaults
-    if (validatedData.posData) {
-      updateData.posData = {
-        cash: validatedData.posData.cash ?? existingEntry.posData.cash,
-        qr: validatedData.posData.qr ?? existingEntry.posData.qr,
-        bank: validatedData.posData.bank ?? existingEntry.posData.bank,
-        government: validatedData.posData.government ?? existingEntry.posData.government,
+      // Prevent editing approved entries
+      if (existingEntry.status === 'approved') {
+        throw createError({
+          statusCode: 400,
+          message: 'Cannot edit approved entries',
+        })
       }
-    }
+
+      console.log('[PUT /api/daily-sales/[id]] Updating entry:', id)
+
+      // Build partial update object
+      const updateData: Partial<DailySalesEntry> = {}
     
-    // Handle differences
-    if (validatedData.differences !== undefined) {
-      updateData.differences = {
-        cashDiff: validatedData.differences.cashDiff ?? existingEntry.differences?.cashDiff ?? 0,
-        qrDiff: validatedData.differences.qrDiff ?? existingEntry.differences?.qrDiff ?? 0,
-        bankDiff: validatedData.differences.bankDiff ?? existingEntry.differences?.bankDiff ?? 0,
-        governmentDiff: validatedData.differences.governmentDiff ?? existingEntry.differences?.governmentDiff ?? 0,
-      } as DailySalesEntry['differences']
-    }
+      // Copy defined properties
+      if (validatedData.date !== undefined) updateData.date = validatedData.date
+      if (validatedData.cashierId !== undefined) updateData.cashierId = validatedData.cashierId
+      if (validatedData.cashierName !== undefined) updateData.cashierName = validatedData.cashierName
+      if (validatedData.expectedCash !== undefined) updateData.expectedCash = validatedData.expectedCash
+      if (validatedData.expectedQR !== undefined) updateData.expectedQR = validatedData.expectedQR
+      if (validatedData.expectedBank !== undefined) updateData.expectedBank = validatedData.expectedBank
+      if (validatedData.expectedGovernment !== undefined) updateData.expectedGovernment = validatedData.expectedGovernment
+      if (validatedData.status !== undefined) updateData.status = validatedData.status
+      if (validatedData.submittedBy !== undefined) updateData.submittedBy = validatedData.submittedBy
     
-    // Handle cashReconciliation
-    if (validatedData.cashReconciliation) {
-      const expectedAmount = validatedData.cashReconciliation.expectedAmount ?? existingEntry.cashReconciliation.expectedAmount
-      const actualAmount = validatedData.cashReconciliation.actualAmount ?? existingEntry.cashReconciliation.actualAmount
-      updateData.cashReconciliation = {
-        expectedAmount,
-        actualAmount,
-        difference: actualAmount - expectedAmount,
-        notes: validatedData.cashReconciliation.notes ?? existingEntry.cashReconciliation.notes,
+      // Handle posData with defaults
+      if (validatedData.posData) {
+        updateData.posData = {
+          cash: validatedData.posData.cash ?? existingEntry.posData.cash,
+          qr: validatedData.posData.qr ?? existingEntry.posData.qr,
+          bank: validatedData.posData.bank ?? existingEntry.posData.bank,
+          government: validatedData.posData.government ?? existingEntry.posData.government,
+        }
       }
-    }
+    
+      // Handle differences
+      if (validatedData.differences !== undefined) {
+        updateData.differences = {
+          cashDiff: validatedData.differences.cashDiff ?? existingEntry.differences?.cashDiff ?? 0,
+          qrDiff: validatedData.differences.qrDiff ?? existingEntry.differences?.qrDiff ?? 0,
+          bankDiff: validatedData.differences.bankDiff ?? existingEntry.differences?.bankDiff ?? 0,
+          governmentDiff: validatedData.differences.governmentDiff ?? existingEntry.differences?.governmentDiff ?? 0,
+        } as DailySalesEntry['differences']
+      }
+    
+      // Handle cashReconciliation
+      if (validatedData.cashReconciliation) {
+        const expectedAmount = validatedData.cashReconciliation.expectedAmount ?? existingEntry.cashReconciliation.expectedAmount
+        const actualAmount = validatedData.cashReconciliation.actualAmount ?? existingEntry.cashReconciliation.actualAmount
+        updateData.cashReconciliation = {
+          expectedAmount,
+          actualAmount,
+          difference: actualAmount - expectedAmount,
+          notes: validatedData.cashReconciliation.notes ?? existingEntry.cashReconciliation.notes,
+        }
+      }
 
-    // Handle auditDetails
-    if (validatedData.auditDetails !== undefined) {
-      updateData.auditDetails = {
-        cashAuditNotes: validatedData.auditDetails.cashAuditNotes ?? existingEntry.auditDetails?.cashAuditNotes ?? '',
-        qrAuditNotes: validatedData.auditDetails.qrAuditNotes ?? existingEntry.auditDetails?.qrAuditNotes ?? '',
-        bankAuditNotes: validatedData.auditDetails.bankAuditNotes ?? existingEntry.auditDetails?.bankAuditNotes ?? '',
-        governmentAuditNotes: validatedData.auditDetails.governmentAuditNotes ?? existingEntry.auditDetails?.governmentAuditNotes ?? '',
-      } as DailySalesEntry['auditDetails']
-    }
+      // Handle auditDetails
+      if (validatedData.auditDetails !== undefined) {
+        updateData.auditDetails = {
+          cashAuditNotes: validatedData.auditDetails.cashAuditNotes ?? existingEntry.auditDetails?.cashAuditNotes ?? '',
+          qrAuditNotes: validatedData.auditDetails.qrAuditNotes ?? existingEntry.auditDetails?.qrAuditNotes ?? '',
+          bankAuditNotes: validatedData.auditDetails.bankAuditNotes ?? existingEntry.auditDetails?.bankAuditNotes ?? '',
+          governmentAuditNotes: validatedData.auditDetails.governmentAuditNotes ?? existingEntry.auditDetails?.governmentAuditNotes ?? '',
+        } as DailySalesEntry['auditDetails']
+      }
 
-    // Recalculate total if posData changed
-    if (validatedData.posData) {
-      const posData = updateData.posData || existingEntry.posData
-      updateData.total = posData.cash + posData.qr + posData.bank + posData.government
-    }
+      // Recalculate total if posData changed
+      if (validatedData.posData) {
+        const posData = updateData.posData || existingEntry.posData
+        updateData.total = posData.cash + posData.qr + posData.bank + posData.government
+      }
 
-    // Update via repository
-    const updatedEntry = await getSalesRepository().update(id, updateData)
+      return repo.update(id, updateData)
+    })
 
     console.log('[PUT /api/daily-sales/[id]] Updated entry from repository:', updatedEntry)
 

@@ -1,16 +1,21 @@
-import { userService } from '~/server/utils/user-service'
+/**
+ * GET /api/users/[id]
+ * One user (Access Control repository), 404 when unknown
+ */
+import { getAccessControlRepository } from '~/server/utils/repositories'
+import { toUserView } from '~/server/utils/user-view'
 
 export default defineEventHandler(async (event) => {
-  try {
-    const id = getRouterParam(event, 'id')
-    if (!id) {
-      throw createError({
-        statusCode: 400,
-        message: 'User ID is required',
-      })
-    }
+  const id = getRouterParam(event, 'id')
+  if (!id) {
+    throw createError({
+      statusCode: 400,
+      message: 'User ID is required',
+    })
+  }
 
-    const user = await userService.getUserById(id)
+  try {
+    const user = await getAccessControlRepository().getUserById(id)
     if (!user) {
       throw createError({
         statusCode: 404,
@@ -20,9 +25,10 @@ export default defineEventHandler(async (event) => {
 
     return {
       success: true,
-      data: user,
+      data: toUserView(user),
     }
   } catch (error: any) {
+    if (error.statusCode) throw error
     console.error('Error getting user:', error)
     throw createError({
       statusCode: 500,

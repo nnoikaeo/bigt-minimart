@@ -49,9 +49,6 @@ const createDailySalesSchema = z.object({
 
 export default defineEventHandler(async (event) => {
   try {
-    // Initialize repository
-    await getSalesRepository().init()
-
     const body = await readBody(event)
     console.log('[POST /api/daily-sales] Request body:', body)
 
@@ -117,8 +114,10 @@ export default defineEventHandler(async (event) => {
       updatedAt: new Date().toISOString(),
     }
 
-    // Add to repository
-    const newEntry = await getSalesRepository().add(entryData as Omit<DailySalesEntry, 'id'>)
+    // Add to repository (a unit, so JSON loads the file inside the queue)
+    const newEntry = await getSalesRepository().runInTransaction(repo =>
+      repo.add(entryData as Omit<DailySalesEntry, 'id' | 'submittedAt'>),
+    )
 
     console.log('[POST /api/daily-sales] Entry created by repository:', newEntry)
     console.log('[POST /api/daily-sales] New entry has posData:', !!newEntry?.posData)

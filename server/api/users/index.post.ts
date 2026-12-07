@@ -1,5 +1,11 @@
+/**
+ * POST /api/users
+ * Create a user with one role (Access Control repository: roles = [role], primaryRole = role).
+ * The password is validated but not used: Firebase Auth accounts are not created here.
+ */
 import { z } from 'zod'
-import { userService } from '~/server/utils/user-service'
+import { getAccessControlRepository } from '~/server/utils/repositories'
+import { toUserView } from '~/server/utils/user-view'
 
 const createUserSchema = z.object({
   email: z.string().email(),
@@ -11,16 +17,19 @@ const createUserSchema = z.object({
 
 export default defineEventHandler(async (event) => {
   try {
-    // Read and validate body
     const body = await readBody(event)
     const validatedData = createUserSchema.parse(body)
 
-    // Create user (createdBy will be set to 'admin' for now)
-    const newUser = await userService.createUser(validatedData, 'admin')
+    const newUser = await getAccessControlRepository().createUser({
+      email: validatedData.email,
+      displayName: validatedData.displayName,
+      roles: [validatedData.role],
+      primaryRole: validatedData.role,
+    })
 
     return {
       success: true,
-      data: newUser,
+      data: toUserView(newUser),
       message: 'User created successfully',
     }
   } catch (error: any) {
@@ -29,6 +38,12 @@ export default defineEventHandler(async (event) => {
         statusCode: 400,
         message: 'Invalid input',
         data: error.issues,
+      })
+    }
+    if (error.message?.includes('already exists')) {
+      throw createError({
+        statusCode: 409,
+        message: error.message,
       })
     }
     console.error('Error creating user:', error)
