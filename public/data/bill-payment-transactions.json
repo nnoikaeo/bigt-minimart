@@ -321,5 +321,41 @@
     "status": "completed",
     "timestamp": "2026-10-31T13:17:48.075Z",
     "id": "bptxn-1793452668075-h1xnl1eku"
+  },
+  {
+    "date": "2026-04-04",
+    "transactionType": "owner_deposit",
+    "amount": 2000,
+    "commission": 0,
+    "recordedBy": "8zjwYo5T8sYeqThBX4MGYohjBOA3",
+    "recordedAt": "2026-12-07T15:35:09.590Z",
+    "status": "completed",
+    "timestamp": "2026-12-07T15:35:09.601Z",
+    "id": "bptxn-1796657709601-j0ftvi17n"
+  },
+  {
+    "date": "2026-04-04",
+    "transactionType": "bill_payment",
+    "billType": "utility",
+    "amount": 1500,
+    "commission": 20,
+    "recordedBy": "8zjwYo5T8sYeqThBX4MGYohjBOA3",
+    "recordedAt": "2026-12-07T15:36:13.885Z",
+    "status": "completed",
+    "timestamp": "2026-12-07T15:36:13.896Z",
+    "id": "bptxn-1796657773896-tfvtcu8ii"
+  },
+  {
+    "date": "2026-04-04",
+    "transactionType": "bill_payment",
+    "billType": "utility",
+    "amount": 500,
+    "commission": 10,
+    "recordedBy": "8zjwYo5T8sYeqThBX4MGYohjBOA3",
+    "recordedAt": "2026-12-07T16:12:09.940Z",
+    "status": "cancelled",
+    "timestamp": "2026-12-07T16:12:09.954Z",
+    "id": "bptxn-1796659929954-85hrh2wza",
+    "statusNote": "ทำรายการในแอปธนาคารไม่สำเร็จ"
   }
 ]
