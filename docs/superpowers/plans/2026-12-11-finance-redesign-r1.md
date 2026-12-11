@@ -24,7 +24,7 @@
 ### ตารางความคืบหน้า
 | งาน | เรื่อง | สถานะ | Commit |
 |---|---|---|---|
-| 1 | Branch, เอกสาร, ชนิด event, กฎล้วน, สัญญา requestId | ☐ | |
+| 1 | Branch, เอกสาร, ชนิด event, กฎล้วน, สัญญา requestId | ✅ 11 ธ.ค. 2569 | `761a9fb` (docs) + commit นี้ |
 | 🛑 A | ตรวจสัญญา requestId และผลตอบกลับ | ☐ | |
 | 2 | Events ใน MT repository | ☐ | |
 | 3 | Events ใน BP repository | ☐ | |
@@ -137,8 +137,8 @@
   export const BP_EDIT_FIELDS: readonly string[]   // transactionType, billType, amount, commission, customerName, notes
   ```
 
-- [ ] **Step 1: Branch + เอกสาร** — `git checkout develop && git pull && git checkout -b feat/finance-redesign-r1`; commit เอกสารที่ยังไม่ได้ commit จากการออกแบบ (`docs/REQUIREMENTS/FINANCE_WORKFLOW_REDESIGN.md`, `docs/DEVELOPMENT/FINANCE_WORKFLOW_REDESIGN_{BUILD_OPTIONS,DESIGN}.md`, แผนนี้, `docs/README.md`, แถว BUG-062 ใน `docs/PROGRESS/TESTING_PLAN.md`) เป็น `docs: finance workflow redesign requirements, design and R1 plan`
-- [ ] **Step 2: Write the failing tests** (stub `createError` แบบ `financeGuards.spec.ts`; mock `getHeader`)
+- [x] **Step 1: Branch + เอกสาร** — `git checkout develop && git pull && git checkout -b feat/finance-redesign-r1`; commit เอกสารที่ยังไม่ได้ commit จากการออกแบบ (`docs/REQUIREMENTS/FINANCE_WORKFLOW_REDESIGN.md`, `docs/DEVELOPMENT/FINANCE_WORKFLOW_REDESIGN_{BUILD_OPTIONS,DESIGN}.md`, แผนนี้, `docs/README.md`, แถว BUG-062 ใน `docs/PROGRESS/TESTING_PLAN.md`) เป็น `docs: finance workflow redesign requirements, design and R1 plan`
+- [x] **Step 2: Write the failing tests** (stub `createError` แบบ `financeGuards.spec.ts`; mock `getHeader`)
   - `ALLOWED_STATUS_TRANSITIONS` = `{ draft: ['cancelled'], completed: ['on_hold'], on_hold: ['completed','cancelled'], cancelled: [] }`
   - `assertStatusTransition('completed','draft')` → 400; `('on_hold','completed')` ไม่ throw
   - `assertDeletable('draft')` ไม่ throw; `completed` / `on_hold` / `cancelled` → 422 `'Only draft transactions can be deleted'`
@@ -149,10 +149,10 @@
   - `newFinanceEvent(base, 1, new Date('2026-12-11T03:00:00.000Z'))` → `id === \`${base.requestId}-1\``, `at` ตรง; ไม่ส่ง seq → `-0`
   - `maskForEvent({ accountNumber: '1234567890', promptpayIdentifier: '0812345678', accountName: 'สมชาย', customerName: 'ก', amount: 500 })` → `{ accountNumber: '••••7890', promptpayIdentifier: '••••5678', accountName: '[changed]', customerName: '[changed]', amount: 500 }`
   - `replayIfDuplicate`: ไม่พบ → `undefined` และไม่เรียก replay; พบและ hash ตรง → คืนผลของ `replay(first)`; พบแต่ hash ต่าง → 409 `'รหัสคำขอนี้ถูกใช้กับข้อมูลอื่นแล้ว'`
-- [ ] **Step 3: Run to verify fail** — `npm test -- tests/unit/server/financeTransactionRules.spec.ts tests/unit/server/financeEvents.spec.ts` Expected: FAIL (module not found)
-- [ ] **Step 4: Implement** ตาม Interfaces (`requestFingerprint` ใช้ `node:crypto` `createHash('sha256')` กับ JSON ที่เรียง key แบบ recursive)
-- [ ] **Step 5: Run to verify pass** — คำสั่งเดิม Expected: PASS
-- [ ] **Step 6: Commit** — `feat(finance): event types, transaction rules and request-id contract (R1)`; ติ๊กตาราง
+- [x] **Step 3: Run to verify fail** — `npm test -- tests/unit/server/financeTransactionRules.spec.ts tests/unit/server/financeEvents.spec.ts` Expected: FAIL (module not found)
+- [x] **Step 4: Implement** ตาม Interfaces (`requestFingerprint` ใช้ `node:crypto` `createHash('sha256')` กับ JSON ที่เรียง key แบบ recursive)
+- [x] **Step 5: Run to verify pass** — คำสั่งเดิม Expected: PASS
+- [x] **Step 6: Commit** — `feat(finance): event types, transaction rules and request-id contract (R1)`; ติ๊กตาราง
 - [ ] **🛑 จุดตรวจ A:** หยุดและบอก Owner ให้ผู้ตรวจดู `types/finance-events.ts` + `server/utils/financeEvents.ts` (ลายนิ้วมือ, 409, การปิดบัง, id `-0`)
 
 ---
