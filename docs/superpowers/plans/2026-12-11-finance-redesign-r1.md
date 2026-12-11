@@ -25,7 +25,7 @@
 | งาน | เรื่อง | สถานะ | Commit |
 |---|---|---|---|
 | 1 | Branch, เอกสาร, ชนิด event, กฎล้วน, สัญญา requestId | ✅ 11 ธ.ค. 2569 | `761a9fb` (docs) + commit นี้ |
-| 🛑 A | ตรวจสัญญา requestId และผลตอบกลับ | ☐ | |
+| 🛑 A | ตรวจสัญญา requestId และผลตอบกลับ | ✅ 11 ธ.ค. 2569 — Codex ผ่าน (ข้อแนะนำอยู่ในงาน 2, 5) | `78d1a95` |
 | 2 | Events ใน MT repository | ☐ | |
 | 3 | Events ใน BP repository | ☐ | |
 | 🛑 B | ตรวจ repository ทั้งสองบน emulator | ☐ | |
@@ -170,7 +170,7 @@
 - [ ] **Step 1: Write the failing contract tests** (กลุ่ม `events` ในทั้งสอง backend)
   - `appends and lists by date, oldest first (at, then id)`
   - `rejects a second event with the same id` (เหลือชิ้นเดียว)
-  - `finds the first event of a request by requestId, or null`
+  - `finds the first event of a request by requestId, or null` (จุดตรวจ A: ต้องพิสูจน์บน store จริงทั้ง JSON และ Firestore emulator — เทสต์งาน 1 ใช้ store จำลอง)
   - `an error rolls back the event`: ใน unit → `appendEvent` + `addTransaction` แล้ว throw → อ่านกลับไม่พบทั้งสอง
   - `reads inside the unit see its own event`
   - `two concurrent units with different requestIds both keep their events`
@@ -250,7 +250,8 @@
     Promise<{ status: number; body: any }>   // แปลง error ที่มี statusCode เป็น { status, body: { message } }
   ```
   harness ใช้ `vi.stubGlobal` กับ `defineEventHandler` (คืนฟังก์ชันเดิม), `readBody`, `getRouterParam`, `getQuery`, `getHeader`, `setResponseStatus`, `createError`; `vi.mock('~/server/utils/serverAuth')` คืนผู้ใช้จาก opts; `vi.mock('~/server/utils/repositories')` คืน JSON repository บนโฟลเดอร์ชั่วคราว
-- **สัญญาคำขอซ้ำ (ใช้กับทุก write route ในงาน 6/7):** ภายใน unit ก่อนเขียนอะไร: `const hit = await replayIfDuplicate(repo, requestId, requestHash, replay)`; `if (hit !== undefined) return hit` โดย `replay` คืน**คำตอบรูปเดียวกับทางสำเร็จของ route นั้น** (เช่น POST transactions → `{ success: true, data: <รายการตาม first.entity.id> }`, opening → `{ success: true, data: <balance ของวัน> }`, DELETE → `{ success: true, message }`) — `command` ของลายนิ้วมือ = `'<service>:<route key>'` เช่น `'mt:transactions/index.post'`, `targetId` = id รายการ หรือ date, `payload` = body ที่ผ่าน zod แล้ว
+- **สัญญาคำขอซ้ำ (ใช้กับทุก write route ในงาน 6/7):** ภายใน unit ก่อนเขียนอะไร: `const hit = await replayIfDuplicate(repo, requestId, requestHash, replay)`; `if (hit !== undefined) return hit` โดย `replay` คืน**คำตอบรูปเดียวกับทางสำเร็จของ route นั้น** (เช่น POST transactions → `{ success: true, data: <รายการตาม first.entity.id> }`, opening → `{ success: true, data: <balance ของวัน> }`, DELETE → `{ success: true, message }`) — `command` ของลายนิ้วมือ = `'<service>:<route key>'` เช่น `'mt:transactions/index.post'`, `targetId` = id รายการ หรือ date, `payload` = body ที่ผ่าน zod แล้ว**และคัดเหลือเฉพาะฟิลด์ที่ route ใช้** (รวม `editReason` / `statusNote` / `notes` เมื่อเป็นส่วนของคำสั่ง) เพื่อให้คำขอซ้ำที่ต่างกันแค่ฟิลด์ส่วนเกินได้ผลเดิม
+- **ข้อแนะนำจากจุดตรวจ A (Codex, 11 ธ.ค. 2569):** (1) POST สร้างรายการใช้ `targetId` ที่คงเดิมเมื่อ retry = วันที่ของรายการ (ไม่ใช่ id ที่ server สร้าง) (2) `newFinanceEvent` ไม่ปิดบังให้เอง — route ต้องเรียก `maskForEvent` กับทั้ง `before` และ `after` และ handler test ต้อง**อ่าน event ที่บันทึกจริง**แล้วตรวจการปิดบังทั้งสองฝั่ง (3) หน้าเว็บสร้าง requestId ครั้งเดียวต่อการยืนยันและใช้ค่าเดิมทุกครั้งที่ retry (งาน 8) — header ที่หายหรือผิดรูป server จะสร้าง id ใหม่ จึงจับคำขอซ้ำไม่ได้
 
 - [ ] **Step 1: Write the failing handler tests** (`mtCreateReplay.spec.ts`)
   - POST เดิมสองครั้งด้วย `X-Request-Id` เดียวกันและ body เดียวกัน → ครั้งที่สองได้ status เท่าครั้งแรก (201) และ `data.id` เดียวกัน; repo มีรายการเดียว และ event `txn.created` ชิ้นเดียว
