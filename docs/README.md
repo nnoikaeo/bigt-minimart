@@ -40,6 +40,7 @@ docs/
 | [WORKFLOWS.md](REQUIREMENTS/WORKFLOWS.md) | Flow 1-4: Cash, Money Transfer, Bill Payment, Income/Expense (+ unified status mapping) |
 | [DEVELOPMENT_ROADMAP.md](REQUIREMENTS/DEVELOPMENT_ROADMAP.md) | Original Phase 1-4 roadmap (Jan 2026) + actual-progress banner |
 | [DRAFT_QUEUE_AND_CASH_LOAN.md](REQUIREMENTS/DRAFT_QUEUE_AND_CASH_LOAN.md) | Approved spec: draft queue for MT/BP (PR 1 ✅ done, PR #153) + borrow/repay sales cash (PR 2, not yet implemented) |
+| [FINANCE_WORKFLOW_REDESIGN.md](REQUIREMENTS/FINANCE_WORKFLOW_REDESIGN.md) | MT + BP redesign requirements (Owner, Dec 11, 2026): close the day with the real bank balance, no send-back, differences + causes, timeline |
 
 ---
 
@@ -76,6 +77,7 @@ docs/
 | [COMPONENT_QUALITY_CHECKLIST.md](DEVELOPMENT/COMPONENT_QUALITY_CHECKLIST.md) | Checklist for new components (TS, RBAC, styling, a11y) |
 | [DEPLOYMENT.md](DEVELOPMENT/DEPLOYMENT.md) | Environments, release flow, rollback |
 | [PRODUCTION_LAUNCH_PLAN.md](DEVELOPMENT/PRODUCTION_LAUNCH_PLAN.md) | 📋 Draft: deploy the API (Cloud Functions) + move data to Firestore — 6 PRs + go-live; Owner decisions D1–D6 |
+| [FINANCE_WORKFLOW_REDESIGN_DESIGN.md](DEVELOPMENT/FINANCE_WORKFLOW_REDESIGN_DESIGN.md) | 📝 Design for the MT + BP redesign: Finance Day model, events, routes, 5 PRs (R1 → R2a → R2b → R3/R4) — awaiting Owner approval; options considered: [BUILD_OPTIONS](DEVELOPMENT/FINANCE_WORKFLOW_REDESIGN_BUILD_OPTIONS.md) |
 | [CI_CD.md](DEVELOPMENT/CI_CD.md) | GitHub Actions workflows & secrets |
 | [../.claude/PLAYBOOK.md](../.claude/PLAYBOOK.md) | AI skills playbook (Thai) |
 | [../CLAUDE.md](../CLAUDE.md) | Claude Code project instructions (auto-loaded) — conventions + doc-sync rules |
